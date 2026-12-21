@@ -17,6 +17,14 @@ class Discovery(unittest.TestCase):
     def result(self,rows,error=None):
         return ranked({'zenoti':dict(jobs=rows,error=error)},self.p,self.now)['jobs']
 
+    def test_closed_source_overrides_duplicate(self):
+        for flag in [dict(acceptingApplications=False),dict(isExpired=True),dict(status='closed')]:
+            shut=merge(BOARDS[0],[dict(self.raw,**flag)],[],self.now.isoformat())[0]
+            for rows in ([self.j,shut],[shut,self.j]):
+                result=self.result(rows)[0]
+                self.assertFalse(result['active'])
+                self.assertEqual(result['vacancy_status'],'closed')
+
     def test_salary(self):
         self.assertEqual(score(self.j,self.p)['coverage'],90)
         self.assertEqual(score(self.j,self.p)['score'],100)

@@ -88,14 +88,14 @@ function copilotFeeds(feeds,checks,p){
       x.score=x.coverage?Math.round(100*Object.values(d).reduce((n,f)=>n+f.weight*f.fraction,0)/x.coverage):null
     }
     if(!x.published)x.posted=''
-    const sinceCheck=Date.now()-Date.parse(x.verified||x.captured)
+    const sinceCheck=Date.now()-Date.parse(x.verified)
     x.active=x.closed?false:((x.confirmed===true||x.active===true)&&sinceCheck>=0&&sinceCheck<86400000)?true:undefined
   }
   return feeds.map(rows=>rows.map(r=>jobs.get(listingKey(r.url))||r))
 }
 function copilotReason(x,min){
   if(!x.copilot)return 'LinkedIn jobs only'
-  if(x.closed||/no longer accepting|applications closed|position filled/i.test(x.extractedJD||''))return 'Closed listing'
+  if(vacancyClosed(x))return 'Closed listing'
   if(!x.easy)return x.easy===false?'External application':'Confirm Easy Apply'
   if(!x.active)return 'Verify vacancy is open'
   if(!x.fresh||Date.now()-Date.parse(x.published||x.posted)>72*3600000)return 'Verify posting date'
@@ -106,7 +106,8 @@ function copilotReason(x,min){
 function readiness(x,min=90){
   if(x.similar)return 'Possible duplicate'
   if(!x.company?.trim()||!x.title?.trim())return 'Company or title missing'
-  if(!recentVacancy(x)||!x.fresh||x.source==='LinkedIn Posts')return 'Needs a recent listed vacancy'
+  const manual=x.copilot&&x.confirmed===true&&!vacancyClosed(x)&&x.active===true
+  if((!recentVacancy(x)&&!manual)||!x.fresh||x.source==='LinkedIn Posts')return 'Verify a recent open vacancy'
   const d=x.dimensions||{}
   if(!(x.score>=min&&x.coverage>=80))return 'Requires '+min+'% fit and 80% evidence'
   for(const k of ['Function','Location','Industry','Role','Skills']){
@@ -114,7 +115,7 @@ function readiness(x,min=90){
   }
   for(const k of ['Experience','Pay'])if(d[k]?.fraction!=null&&d[k].fraction<1)return 'Check '+k.toLowerCase()
   if(!/\b(india|lucknow|noida|delhi|gurugram|gurgaon|bengaluru|bangalore|hyderabad|mumbai|thane|chennai|pune|kolkata|ahmedabad|mohali|chandigarh)\b/.test(signalText(x.location))||/\b(usa|us only|united states|canada|uk only|united kingdom|dubai|singapore)\b/.test(signalText(x.location)))return 'Confirm India location'
-  if(!leadershipMatch(x)||!x.priority)return 'Review fit or feedback'
+  if(!leadershipMatch(x)||(!x.priority&&!manual)||lowered(x))return 'Review fit or feedback'
   return ''
 }
 function deskQueue(feeds,tracked){
@@ -126,7 +127,7 @@ function deskQueue(feeds,tracked){
     if(fingerprint(x))groups.set(fingerprint(x),x)
   }
   for(const rows of feeds)for(const x of rows){
-    if(x.active===false||x.stage==='Archived'||dismissKeys.has(listingKey(x.url)))links(x).forEach(k=>blocked.add(k))
+    if(vacancyClosed(x)||x.active===false||x.stage==='Archived'||dismissKeys.has(listingKey(x.url)))links(x).forEach(k=>blocked.add(k))
   }
   for(const [i,rows] of feeds.entries())for(const row of rows){
     if(!/^https:\/\/[^/]+/i.test(row.url)||!URL.canParse(row.url)||row.stage==='Archived')continue
@@ -384,7 +385,16 @@ const desk=(()=>{
     state.textContent='Checking your saved records and discovery feeds…'
     rows.replaceChildren();stats.replaceChildren();tools.replaceChildren();chips.replaceChildren();sets={}
     const paths=['opportunities','alerts','leads','apify/leads','analytics/summary']
-    const [results]=await Promise.all([Promise.allSettled(paths.map(p=>request(p))),syncApps()])
+    const [results]=await Promise.all([Promise.allSettled(paths.map(async p=>{
+      try{return await request(p)}
+      catch(error){
+        if(p!=='analytics/summary'||ticket!==seq||profile_key!==key)throw error
+        const report=await request('analytics')
+        if(report?.profile_key!==key||!report.tables?.Source)throw error
+        const {Source,Activity,Schedule}=report.tables
+        return {profile_key:key,tables:{Source,Activity:Activity?.slice(0,21),Schedule}}
+      }
+    })),syncApps()])
     if(ticket!==seq||!key||profile_key!==key||el('desk').hidden)return
 
     const missing=[]
@@ -402,7 +412,7 @@ const desk=(()=>{
     const apps=records.map(x=>({...x,source:deskSource(x.url)}))
     sets={Review:review,Priority:review.filter(x=>x.priority),Pending:apps.filter(x=>!hasApplied(x)&&['Interested','To Apply'].includes(x.stage)),Applied:apps.filter(hasApplied),
       'Follow-ups':apps.filter(x=>due(x)&&x.stage!=='Offer'),Outreach:apps.filter(x=>x.contact||x.email||x.message||[closedStage,'Recruiter Contacted'].includes(x.stage)),Interviews:apps.filter(x=>['Interview','Final Round'].includes(x.stage)),Offers:apps.filter(x=>x.stage==='Offer')}
-    state.textContent=(missing.length?'Unavailable: '+missing.join(', ')+'. Refresh or restart Northstar. ':'')+'Priority requires a listed role published within 72 hours, 80% fit, 70% evidence and a matching function. No automatic applications or comments.'
+    state.textContent=(missing.length?'Unavailable: '+missing.join(', ')+'. Refresh or restart Northstar. ':'')+'Priority requires a recent application check, publication within 72 hours, at least 80% fit and 70% evidence, and a matching role, function, industry and location. No automatic applications or comments.'
     incomplete=missing.length>0
     reports();draw()
     const queue=review.filter(x=>pilot()?x.copilot:x.source!=='LinkedIn Posts')
@@ -416,6 +426,11 @@ const desk=(()=>{
           if(!current())return
           if(data.jd?.trim().length>=100)x.extractedJD=data.jd
         }catch{if(!current())return}
+        if(x.priority&&(!highMatch(x)||vacancyClosed(x))){
+          x.priority=false
+          sets.Priority=sets.Priority.filter(item=>item!==x)
+          draw()
+        }
         x.jdChecked=true
         showDescription(x)
         if((pilot()||assistant===modes[1])&&!incomplete&&!reasonFor(x)&&!drafts.has(x.url)){

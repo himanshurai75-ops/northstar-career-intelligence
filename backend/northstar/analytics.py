@@ -224,8 +224,8 @@ def report(request,private,compact=False):
     counts=defaultdict(Counter)
     for j in jobs:
         counts[j['source']].update(dict(total=1,active=int(j['active']),fresh=int(j['active'] and j['bucket']<=1),
-                                        high=int(j['active'] and (j.get('score') or 0)>=80)))
-    tables['Discovery']=[['Employer feed','All jobs','Listed','Listed within 72h of publication','Listed with score >=80']]+[
+                                        high=int(j['priority_eligible'])))
+    tables['Discovery']=[['Employer feed','All jobs','Listed','Listed within 72h of publication','Verified actionable high matches']]+[
         [key,v['total'],v['active'],v['fresh'],v['high']] for key,v in sorted(counts.items())]
     tables['Alerts']=[['Alert source','Distinct alert links']]+[list(x) for x in Counter(r['source'] for r in alerts).most_common()]
     tables['Activity']=activity_table(events,pid.hex)

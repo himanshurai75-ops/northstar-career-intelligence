@@ -8,7 +8,7 @@ function element(tag,text=''){
 const el=id=>els[id]??=element(id)
 el('roleScope').checked=true
 const key='abc'
-const jobs=[{title:'Head of Hospital Operations',company:'A',url:'https://example.org/job/1',active:true,verified:new Date().toISOString(),score:87,coverage:75,published:new Date().toISOString(),dimensions:{Function:{fraction:1,reason:'Operations'}}}]
+const jobs=[{title:'Head of Hospital Operations',company:'A',url:'https://example.org/job/1',active:true,priority_eligible:true,vacancy_status:'verified_open',vacancy_checked_at:new Date().toISOString(),verified:new Date().toISOString(),score:87,coverage:75,published:new Date().toISOString(),dimensions:{Function:{fraction:1,reason:'Operations'},Role:{fraction:1},Location:{fraction:1},Industry:{fraction:1}}}]
 const role=jobs[0]
 data.opportunities={jobs}
 data.alerts={items:[role,{title:'Hospital Operations Manager',url:'https://www.naukri.com/job-1234567'}, {...role,title:'Real estate manager',url:'https://example.org/x'},{...role,title:'Hospital Software Engineering Manager',url:'https://example.org/y'}]}
@@ -19,13 +19,21 @@ const script=[
  cut('function signalText','function signalQuery'),cut('function recentVacancy', 'const stamp=iso'),
  cut('function listingKey','function explain('),cut('const hasApplied=', 'const knownApp='),
  'const picks=()=>Object.keys(sectors),feedback=[],dismissKeys=new Set(),currentProfile={roles:["Head of Operations"],functions:["Operations"],skills:["patient support"],locations:["Mumbai"],years:26,leadership:17},profile_key="abc",appReady=true,records=[app],closedStage="Closed";',
- 'const syncApps=async()=>{},request=async p=>{calls.push(p);return {profile_key,...data[p]}},controls=()=>{},external=node;',
+ 'const syncApps=async()=>{},request=async p=>{calls.push(p);if(data[p] instanceof Error)throw data[p];return {profile_key,...data[p]}},controls=()=>{},external=node;',
  cut('function action(', 'function canClose('),src.slice(src.indexOf('function deskSource(')),
  ';return {desk,deskQueue,readiness}'
 ].join('\n')
 const {desk,deskQueue,readiness}=Function('el','node','data','app','calls',script)(el,element,data,app,calls)
 ;(async()=>{
  await desk.load()
+ assert.ok(!calls.includes('analytics'))
+ calls.length=0
+ data.analytics=data['analytics/summary']
+ data['analytics/summary']=new Error('Not Found')
+ await desk.load()
+ assert.ok(calls.includes('analytics'))
+ assert.doesNotMatch(el('nsState').textContent,/Unavailable/)
+ data['analytics/summary']=data.analytics
  const buttons=el('nsStats').children
  assert.deepEqual(buttons.map(b=>b.children[0].text),[2,1,0,1,0,0,0,0])
  assert.equal(el('nsRows').children.length,2)
@@ -59,7 +67,7 @@ const {desk,deskQueue,readiness}=Function('el','node','data','app','calls',scrip
  assert.equal(calls.filter(p=>p==='applications/description').length,11)
  assert.ok(!calls.includes('linkedin'))
 
- const li={...eligible,score:85,url:'https://www.linkedin.com/jobs/view/123456789/',easyApply:true,verified:new Date().toISOString(),description:'Healthcare operations '.repeat(30)}
+ const li={...eligible,priority_eligible:false,vacancy_status:'review',score:85,url:'https://www.linkedin.com/jobs/view/123456789/',easyApply:true,verified:new Date().toISOString(),description:'Healthcare operations '.repeat(30)}
  data.opportunities.jobs=[li]
  data.alerts.items=[]
  data.leads={items:[]}
@@ -72,7 +80,7 @@ const {desk,deskQueue,readiness}=Function('el','node','data','app','calls',scrip
    assert.equal(calls.filter(p=>p==='applications/prepare').length,n)
    assert.equal(el('nsStats').children.at(-1).children[0].text,n)
  }
- await checkPilot({},1)
+ await checkPilot({},0)
  for(const patch of [{score:84},{coverage:79},{easyApply:false},{easyApply:undefined},{published:''},{location:'Canada'},{active:false},{description:'position filled '.repeat(40)}])await checkPilot(patch,0)
  await checkPilot({easyApply:undefined,dimensions:undefined,active:undefined,description:'Healthcare operations patient support 10+ years '.repeat(18)},0)
  const find=(e,t)=>e.text===t?e:(e.children||[]).map(child=>find(child,t)).find(Boolean)

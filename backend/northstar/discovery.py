@@ -185,7 +185,10 @@ def normalize(board,row):
         published=row.get('releasedDate')
     if not ref or not safe(link) or not title or not INDIA.search(loc or ''):
         return
+    from backend.northstar.priority import closed
     return dict(key=source+':'+slug+':'+ref,company=company,industry=industry,source=source,
+                closed=closed(row) or row.get('isListed') is False or
+                str(row.get('state') or row.get('status')).lower() in ('closed','expired','filled','archived'),
                 title=clean(title),location=clean(loc),url=link,apply=safe(apply),
                 description=clean(body),published=date(published))
 
