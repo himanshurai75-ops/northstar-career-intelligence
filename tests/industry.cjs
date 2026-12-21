@@ -1,0 +1,16 @@
+const fs=require('fs'),assert=require('node:assert/strict')
+const src=fs.readFileSync('backend/northstar/api/account.js','utf8')
+const {sectors,industryMatch,leadershipMatch,quoted}=Function(src.slice(src.indexOf('const sectors='),src.indexOf('function decorate'))+src.slice(src.indexOf('function signalText'),src.indexOf('function screenPost'))+';return {sectors,industryMatch,leadershipMatch,quoted}')()
+const all=Object.keys(sectors)
+for(const title of ['Engineering Director','General Manager - Real Estate','Head - RealEstate','Operations Manager - Construction','Customer Success Engineer','Lead Software Developer','Civil Engineer','Engineering Manager']){
+  assert.equal(industryMatch({title,industry:'Healthcare'},all),false,title)
+}
+assert(!industryMatch({title:'Head of operations'},all))
+assert(industryMatch({title:'Head of Operations - Sea Bird Medicare'},[all[0]]))
+assert(!industryMatch({title:'Head of Operations - Sea Bird Medicare'},[all[3]]))
+assert(industryMatch({industry:'Digital health',title:'VP Operations'},[all[1],all[3]]))
+assert(!leadershipMatch({title:'Senior Product Manager'}))
+assert(!leadershipMatch({title:'Sr. Applied Scientist'}))
+assert(leadershipMatch({title:'Head of Operations'}))
+assert.equal(quoted(['Head','Director']),'("Head" OR "Director")')
+console.log('Industry, leadership and multi-select checks passed')

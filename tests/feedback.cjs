@@ -1,0 +1,28 @@
+const assert=require('node:assert/strict')
+const src=require('fs').readFileSync('backend/northstar/api/account.js','utf8')
+const {setFeedback,suppressed,preferenceOrder,lowered}=Function(src.slice(src.indexOf('let feedback='),src.indexOf('function explain(f)'))+';return {setFeedback,suppressed,preferenceOrder,lowered}')()
+const job={title:'Operations Lead',company:'Acme',location:'Delhi',url:'https://in.linkedin.com/jobs/view/clinic-lead-123456789?ref=abc'}
+const other={...job,url:'https://example.org/1'}
+const third={...other,company:'Other'}
+const f={...job,traits:{company:'Acme',location:'Delhi'},mode:'only'}
+setFeedback([f])
+assert(suppressed({url:'https://www.linkedin.com/jobs/view/123456789/'}))
+assert(!suppressed(other))
+assert(!lowered(other))
+setFeedback([{...f,mode:'lower'}])
+assert.deepEqual([other,third].sort(preferenceOrder),[third,other])
+assert(!suppressed(other))
+setFeedback([{...f,mode:'hide'}])
+assert(suppressed(other))
+assert(!suppressed(third))
+assert(!suppressed({...other,location:''}))
+assert(suppressed({title:'Manager \u00b7 ACME \u00b7 Delhi'}))
+setFeedback([{...f,mode:'hide',traits:{phrase:'night shift'}}])
+assert(suppressed({evidence:'We are hiring for NIGHT-SHIFT.'}))
+assert(!suppressed({evidence:'midnight shift'}))
+setFeedback([{...f,url:'https://in.indeed.com/viewjob?jk=abcdef12&src=1'}])
+assert(!suppressed({url:'https://in.indeed.com/viewjob?jk=abcdef13'}))
+assert(suppressed({url:'https://www.indeed.com/viewjob?jk=abcdef12'}))
+setFeedback([])
+assert(!suppressed(job))
+console.log('Feedback matching, ordering, duplicates and restore passed')

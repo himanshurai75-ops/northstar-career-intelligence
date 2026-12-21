@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Northstar Career Intelligence</title><link rel="stylesheet" href="/account.css"><script src="/account.js" defer></script></head>
+<body><header><div><b>✦ &nbsp;Northstar</b> <span>Career Intelligence</span><button id="out" hidden>Sign out</button></div></header>
+<main><div id="runSummary" hidden role="status"><strong>Last run</strong><span id="runTime"></span><span id="runDetail"></span></div>
+<p id="notice" role="status"></p>
+<form id="login" hidden><small>PRIVATE WORKSPACE</small><h1>Sign in</h1>
+<label>Username<input name="login" autocomplete="username" required></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<button>Sign in</button></form>
+<nav id="tabs" hidden aria-label="Workspace">
+<button data-view="desk">Command centre</button><button data-view="pipeline">Applications</button><button data-view="linkedin">LinkedIn posts</button><button data-view="signals">Hiring signals</button><button data-view="alerts">Job alerts</button><button data-view="extracted">APIFY</button><button data-view="vacancies">Company jobs</button><button data-view="analytics">Analytics</button><button data-view="dismissed">Dismissed</button><button data-view="overview">Overview</button><button data-view="search">Job search</button><button data-view="editor">My profile</button></nav>
+<div id="scopeBar" hidden><label>Discovery industries<select id="sector"></select></label>
+<div><label><input type="checkbox" id="roleScope" checked> Operations and customer experience leadership only</label><p>Engineering, real estate and unknown sectors are hidden. Tracked applications stay visible.</p></div></div>
+<section id="desk" hidden>
+<div class="nsTop"><div><small>NORTHSTAR / 2.0</small><h1>Command centre</h1></div><button id="nsRefresh">Refresh records</button></div>
+<div id="nsFocus"></div><h2>Jobs &amp; applications</h2>
+<p id="nsState" role="status"></p>
+<div id="nsStats"></div>
+<div id="nsTools"></div>
+<div class="nsTop"><h2 id="nsHeading"></h2><input type="search" id="nsQuery" placeholder="Search role, company or source" aria-label="Search records"></div>
+<div id="nsChips"></div><div id="nsRows"></div>
+</section>
+<section id="analytics" hidden>
+<small>CAREER INTELLIGENCE</small><h1>Job search analytics</h1>
+<p id="reportTime" role="status"></p>
+<div class="metrics" id="reportStats"></div>
+<button id="reportRefresh">Refresh</button> <a id="xlsxLink">Download all tables in Excel</a>
+<div id="reportTabs" aria-label="Reports"></div>
+<div class="panel"><h2 id="reportName"></h2><a id="csvLink">Download this table as CSV</a>
+<p id="reportHelp"></p><div id="reportGrid"></div></div>
+<details id="sheetSettings"><summary>Google Sheets sync</summary>
+<p>Connect to create a private workbook with all these tables, including listing links, dismissal signals and activity. Keep personal edits in a separate copy. Sync replaces the report tabs and excludes resumes, letters, messages, contact details and private notes.</p>
+<p id="sheetStatus" role="status"></p>
+<div id="sheetSetup">
+<p>In <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Cloud</a>, enable the Sheets API, configure OAuth consent and add yourself as a test user if required. Create a Desktop app OAuth client in <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>. Download its JSON file and choose it here. Sign in from 127.0.0.1 in the same browser.</p>
+<label>Desktop client JSON<input type="file" accept=".json" id="googleClient"></label>
+<button id="sheetConnect">Connect and sync all tables</button></div>
+<button id="sheetSync">Sync now</button><button id="sheetStop" hidden>Disconnect</button>
+<p>Northstar checks for changes after saves and every minute while signed in with the board open. Pending updates sync on return. Disconnect removes the local token and leaves the workbook in Drive.</p>
+</details></section>
+<section id="dismissed" hidden>
+<small>DISCOVERY PREFERENCES</small><h1>Dismissed listings</h1>
+<p>Restore a listing to remove its feedback. Your usual filters will still apply. Tracked applications stay unchanged.</p>
+<div id="historyRows"></div></section>
+<dialog id="rejectDialog" aria-labelledby="rejectHeading">
+<form id="rejectForm">
+<small>DISCOVERY FEEDBACK</small><h2 id="rejectHeading">Mark as not relevant</h2><p id="rejectJob"></p>
+<fieldset id="why"><legend>Why is this a poor match? Choose one or more.</legend></fieldset>
+<label>Private note (optional)<input id="rejectNote" maxlength="400"></label>
+<fieldset id="traits"><legend>Which signals should Northstar remember?</legend></fieldset>
+<label>Optional phrase in the listing or post<input id="matchPhrase" placeholder="e.g. night shift" maxlength="100"></label>
+<p>Only listings matching every selected signal and phrase will be affected. Reasons and notes are saved for reference.</p>
+<div id="choicesFeedback">
+<label><input type="radio" name="effect" value="only" checked> Dismiss this listing only</label>
+<label><input type="radio" name="effect" value="lower"> Show similar listings last</label>
+<label><input type="radio" name="effect" value="hide"> Hide similar listings</label></div>
+<p id="rejectError" role="alert"></p>
+<button id="confirmDismiss">Save feedback</button><button type="button" id="cancelDismiss">Cancel</button>
+</form></dialog>
+<section id="pipeline" hidden>
+<small>CAREER INTELLIGENCE</small><h1>Application dashboard</h1>
+<div class="metrics" id="pipelineStats"></div>
+<div id="pipelineSummary" class="panel"></div>
+<div class="panel"><h2>Applications and follow-ups</h2>
+<button id="newApp">Add a job</button>
+<div class="pair"><label>Search applications<input type="search" id="appSearch"></label><label>View<select id="appFilter"><option>All records</option><option>Pending submission</option><option>Already applied</option><option>Follow-up due</option><option>Closed windows · Outreach</option></select></label></div>
+<div id="applicationRows"></div></div>
+<div class="panel"><h2>Review next</h2><p>Company listings, private alerts and hiring signals. Open a source to confirm the role before applying.</p><div id="nextRows"></div></div>
+</section>
+<section id="studio" hidden><small>APPLICATION WORKSPACE</small><h1 id="studioTitle">Prepare application</h1>
+<div id="studioFolders"></div>
+<form id="application">
+<fieldset><legend>Opportunity</legend>
+<label class="wide">Original job or post link<input type="url" name="url" required maxlength="1800"></label>
+<label>Target role<input name="title" maxlength="350" required></label><label>Company<input name="company" maxlength="160"></label>
+<label>Stage<select name="stage"></select></label><label>Applied on, if known<input type="date" name="applied"></label>
+<div class="wide"><button type="button" id="studioMark">Mark applied on company site</button><p>Records your submission in Northstar only. Uses today in India unless you select a different date. Saves current edits and attachments.</p></div>
+<button type="button" class="closeWindow" id="studioClose">Window closed → Outreach</button>
+<label>Follow up on<input type="date" name="followup"></label><label>Notes<input name="notes" maxlength="5000"></label>
+<label class="wide">Job description<textarea name="jd" rows="7" placeholder="Paste the full description if the employer feed has no JD."></textarea></label>
+<div class="wide"><button type="button" id="loadJD">Load employer JD</button> <button type="button" id="pasteJD">Paste copied JD</button> <span id="jdOriginal"></span> <span id="jdState" role="status"></span></div></fieldset>
+<fieldset><legend>Tailor your documents</legend>
+<label class="wide">Résumé template<select name="template"><option value="Executive">Executive · results first</option><option value="ATS">ATS · skills first, plain single column</option><option value="Compact">Compact · selected experience</option></select></label>
+<p class="wide">Your original résumé stays unchanged. Review dates, requirements and suggested wording before attaching.</p>
+<button type="button" id="tailor">Generate résumé, letter and outreach</button>
+<p class="wide" id="basis" role="status"></p>
+<label class="wide">Résumé preview and edits<textarea name="resume" maxlength="30000" rows="12"></textarea></label>
+<label class="wide"><input type="checkbox" name="attach"> Attach this résumé to the saved application and email draft</label>
+<label class="wide">Targeted cover letter<textarea name="letter" rows="12" maxlength="10000"></textarea></label>
+<label class="wide"><input type="checkbox" name="attach_letter"> Attach this cover letter</label></fieldset>
+<fieldset id="outreachPanel"><legend>Hiring team outreach</legend><span class="wide" id="outreachStatus" role="status"></span>
+<label>Contact name<input name="contact" maxlength="150"></label><label>Contact email, if known<input type="email" name="email" maxlength="254"></label>
+<div class="wide links" id="people"></div>
+<label class="wide">Message for email or LinkedIn<textarea name="message" maxlength="7000" rows="7"></textarea></label>
+<button type="button" id="copyMessage">Copy message</button><button type="button" id="redraft">Refresh outreach only</button></fieldset>
+<p>Save to keep all tailored resumes in one Resume folder. Each filename includes the company and role. Cover letters are saved separately. The checkboxes control downloads and email drafts.</p>
+<footer><button type="button" id="backApps">Back to dashboard</button><button id="saveApplication">Save application and files</button></footer>
+</form>
+<div class="panel" id="exports"></div></section>
+
+<section id="vacancies" hidden>
+<small>EMPLOYER CAREER PAGES &amp; ATS</small><h1>Company jobs</h1>
+<div class="panel"><p id="boardState" role="status">Checking employer boards…</p>
+<div class="checks"><button id="refreshJobs">Refresh results</button><button id="runScan" disabled>Scan employers</button></div>
+<p class="muted">Scans on startup and every hour while Northstar runs. A new scan can start every five minutes. Check the original listing before applying.</p>
+<details><summary>Source status</summary><div id="boardStats"></div></details></div>
+<div class="metrics" id="jobStats"></div>
+<div class="panel">
+<div class="pair"><label>Search titles, companies or locations<input id="jobWords" type="search" placeholder="Operations, customer success, Hyderabad…"></label>
+<label>Publication window<select id="jobAge"><option value="all">All dates, newest groups first</option><option value="0">Last 24 hours</option><option value="1" selected>Last 72 hours</option><option value="3">Unknown date</option></select></label>
+<label>Match<select id="jobFit"><option value="0">All scores</option><option value="60">60+ match</option><option value="80">80+ match, 70% evidence</option></select></label>
+<label>Source check<select id="jobStatus"><option value="live">Listed within the last 24 hours</option><option value="check">Needs rechecking</option></select></label></div>
+<p id="jobCount" role="status"></p><div id="results"></div><button id="moreJobs" hidden>Show more jobs</button>
+</div>
+<details><summary>Employer pages reviewed on 14 December 2026</summary>
+<p class="muted">Separate research. Publication dates are unknown. Check current status before applying.</p>
+<div id="employerResearch"></div></details>
+</section>
+
+<section id="extracted" hidden>
+<small>APIFY DISCOVERY</small><h1>Extracted leads</h1>
+<p>All saved Apify leads, including applied and dismissed roles. Repeat links appear once. Check the original for availability.</p>
+<div class="panel">
+<div class="pair"><label>Portal<select id="rawPortal"><option value="">All portals</option><option>LinkedIn</option><option>Naukri</option><option>Indeed</option><option>iimjobs</option></select></label>
+<label>Search leads<input type="search" id="rawFind" placeholder="Title, company or location"></label></div>
+<button id="rawReload">Refresh leads</button>
+<details><summary>Import Apify JSON · Indeed and other portals</summary>
+<p>Indeed has no scheduled scan. Choose an Apify JSON array with original listing links or Indeed job keys. Imports stay in this tab.</p>
+<input type="file" id="rawFile" accept=".json"><button id="rawImport">Import leads</button></details>
+<p id="rawStatus" role="status"></p><strong id="rawCount"></strong></div>
+<div id="rawList"></div><button id="rawMore" hidden>Show more</button>
+</section>
+<section id="alerts" hidden>
+<small>PRIVATE DISCOVERY</small><h1>Job alerts</h1>
+<div class="panel" id="apifyPanel">
+<h2>Apify discovery</h2>
+<p id="apifyStatus" role="status">Checking connection...</p>
+<div id="apifyUsage" hidden>
+<label>Apify account usage <progress id="apifyMeter" max="4" value="0"></progress></label>
+<p id="apifyBalance"></p><p id="apifyTime" class="muted"></p>
+</div>
+<p id="apifyDescription">LinkedIn jobs daily at 8 am, hiring posts daily at 9 am, iimjobs Mon/Thu at 10 am (96 hours), Naukri Wed at 11 am and Indeed Fri at noon (168 hours each). All times IST. Keep the laptop awake and online with Northstar running. Overdue scans run at least five minutes apart. Review links below. Confirmed employer feed matches appear in Company jobs.</p>
+<p>Refresh alerts reloads saved links. Scheduled scans run separately. <a href="https://console.apify.com/actors/runs" target="_blank" rel="noopener noreferrer">Open Apify Runs</a></p>
+<div id="apifyUnavailable" hidden>
+<p>Use the Windows connector with this version of Northstar. Press Windows + R, paste the path below and press Enter.</p>
+<code id="apifyPath">C:\workspace\Northstar-Platform\Connect-Apify.cmd</code>
+<button type="button" id="apifyCopy">Copy connector path</button>
+<p>Enter your existing key in the private Windows window. Match the profile code <strong id="apifyCode"></strong>. Choose Connect and start scans, then refresh alerts here. Leave the connector open or minimised for scheduled searches.</p>
+<button type="button" id="apifyRetry">Refresh alerts</button>
+</div>
+<details id="apifySetup" hidden><summary>Connect an existing Apify token</summary>
+<p>Free accounts only. Daily LinkedIn budgets are $0.03 for jobs and $0.04 for posts. Each iimjobs check reserves $0.07 and each weekly Naukri feed reserves $0.10. Northstar stops at $4 per billing cycle or sooner if available credit is low. The account balance includes other Apify activity.</p>
+<p>Only generic job searches are sent. Your token is encrypted on this PC using Windows. Disconnect to remove it and stop future searches. Existing results stay available.</p>
+<form id="apifyForm" hidden><label>Apify API token<input type="password" id="apifyToken" autocomplete="off" required maxlength="512" minlength="12"></label>
+<button>Connect and start scans</button></form>
+<a href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener noreferrer">Manage tokens on Apify (optional)</a>
+</details>
+<button id="apifyRefresh" hidden type="button">Refresh status and results</button>
+<button id="apifyOff" type="button" hidden>Disconnect Apify</button>
+</div>
+<div class="panel"><p id="alertInfo" role="status">Checking alerts…</p>
+<p class="muted">Sorted by phrases in your profile and operations keywords. Dates show the alert or feed time. Check the original listing for availability and publication date.</p>
+<p id="postCheck" role="status"></p>
+<div class="pair"><label>Focus<select id="alertFocus"><option value="all">All opportunities</option><option value="health">Healthcare operations leadership</option><option value="senior">Operations and CX leadership</option><option value="posts">LinkedIn hiring signals</option><option value="filtered">Filtered posts</option></select></label>
+<label>Source<select id="alertSource"><option>All sources</option><option>LinkedIn Posts</option><option>LinkedIn Jobs</option><option>Naukri</option><option>Indeed</option><option>iimjobs</option></select></label>
+<label>Alert received<select id="alertAge"><option value="0">All dates</option><option value="24">Last 24 hours</option><option value="72">Last 72 hours</option></select></label>
+<label>Search title and company<input type="search" id="alertQuery" placeholder="Operations, hospital, clinic…"></label>
+<label>Review<select id="alertReview"><option>All alerts</option><option>Unsaved</option><option>Saved</option></select></label></div>
+<label><input type="checkbox" id="apifyOnly"> Show only Apify links</label>
+<button id="alertReload">Refresh alerts</button>
+<p id="alertCount"></p><div id="alertCards"></div><button id="alertMore" hidden>Show more</button></div>
+<details><summary>Monitor public LinkedIn hiring posts</summary>
+<p>Use your own Google Alerts RSS feed. Only publicly indexed posts can appear. No LinkedIn login or scraping is used. The private feed URL is stored locally in plain text. Disconnecting stops checks and keeps existing results.</p>
+<p>Suggested Google Alerts search</p>
+<textarea readonly rows="3">site:linkedin.com/posts ("we are hiring" OR "hiring for" OR "join our team") ("healthcare operations" OR "head of operations" OR "clinical operations") India</textarea>
+<a href="https://www.google.com/alerts" rel="noopener noreferrer" target="_blank">Open Google Alerts</a>
+<form id="feedSettings"><label>Google Alerts RSS link<input id="feedUrl" type="password" autocomplete="off" required placeholder="https://www.google.com/alerts/feeds/…"></label><button>Connect feed</button></form>
+<p id="feedState"></p><button id="feedOff" hidden>Disconnect feed</button></details>
+<details><summary>Add more job alert emails</summary><p>Gmail is not continuously connected. Save original job alert emails as .eml files to your private folder below and refresh this tab. Only supported board links are extracted.</p><code id="alertPath"></code></details>
+</section>
+
+<section id="linkedin" hidden>
+<small>LINKEDIN / HIRING POSTS</small><h1>LinkedIn posts</h1>
+<p>Review hiring intent, check application instructions and prepare a response. Nothing is sent from this tab.</p>
+<div id="liTools"><button id="liRefresh">Refresh saved posts</button> <button id="liAdd">Add post</button></div>
+<p id="liStatus" role="status"></p>
+<div id="liFilters"></div><div id="liBody"></div>
+</section>
+<section id="signals" hidden>
+<small>OPPORTUNITY DISCOVERY</small><h1>Hiring signals</h1>
+<div class="panel"><h2>LinkedIn posts</h2>
+<p>Search posts from recruiters, founders and hiring teams. Choose a focus or edit the keywords.</p>
+<div class="pair"><label>Hiring intent<select id="intent"><option>Direct hiring</option><option>Referrals</option><option>Expansion</option><option>Team growth</option></select></label>
+<label>Focus<select id="focus"></select></label></div>
+<label>Seniority in post<select id="signalLevel"><option value="">Any seniority</option><option value="leadership" selected>Head, Director or Senior Manager</option><option>Head</option><option>Director</option><option>Senior Manager</option><option>VP</option><option>AVP</option><option>Business Head</option></select></label>
+<label>Author keywords<select id="authorSearch"><option value="">All authors</option><option value='("founder" OR "co-founder" OR "CEO")'>Founders and CEOs</option><option value='("recruiter" OR "talent acquisition" OR "hiring manager")'>Recruiters and hiring managers</option></select></label>
+<label>Keywords<input id="keywords" maxlength="220"></label>
+<div class="pair"><label>Time window<select id="window"><option value="past-24h">Past 24 hours</option><option value="past-week">Past week</option><option value="">Any time</option></select></label>
+<label>Location or region<input id="region" value="India"></label></div>
+<label><input id="strictSearch" type="checkbox" checked> Exclude common job-seeking and joining phrases</label>
+<div id="postLinks" class="links"></div><p class="hint">LinkedIn controls its results. Northstar checks imported posts again and keeps uncertain posts under Filtered posts.</p>
+</div>
+<details><summary>Review a permitted RSS or Atom feed</summary>
+<p>Choose a feed file you have permission to use. Northstar checks it in this browser for hiring and expansion language. LinkedIn post links can be reviewed and saved individually. Author keywords are text hints, not verified identities.</p>
+<input type="file" id="signalFile" accept=".xml,.atom,.rss"><div id="feedReview"></div></details>
+<div class="panel"><h2>Direct listings</h2><div class="pair"><label>Role or keywords<input id="boardRole" maxlength="120"></label><label>Location<input id="boardCity" value="India" maxlength="70"></label></div><div id="boardLinks" class="links"></div>
+<p class="hint">Search on each board. Set the date on each site and the location on iimjobs. Sign-in may be required.</p></div>
+<div class="panel"><h2>Lead inbox</h2><p id="sync" role="status"></p>
+<form id="capture"><label>Post or listing URL<input name="url" required type="url" maxlength="2048" placeholder="https://www.linkedin.com/posts/…"></label>
+<label>Role, company and relevant excerpt<textarea name="evidence" rows="3" required minlength="3" maxlength="5000" placeholder="Paste the hiring request or describe the expansion."></textarea></label>
+<label>Posted by or company (optional)<input name="author_name" maxlength="140"></label>
+<div class="pair"><label>LinkedIn post type<select name="kind"><option value="Auto">Detect from text</option><option>Hiring post</option><option>Referral</option><option>Expansion</option><option>Other signal</option></select></label>
+<label>Published (local time, if known)<input type="datetime-local" name="published_at"></label></div>
+<button id="saveLead" disabled>Save for review</button></form>
+<div class="pair"><label>Show<select id="typeFilter"><option>All leads</option><option>Filtered posts</option><option>LinkedIn posts</option><option>Hiring post</option><option>Referral</option><option>Expansion</option><option>Other signal</option><option>Listing</option></select></label>
+<label>Published<select id="age"><option value="0">Any time</option><option value="24">Past 24 hours</option><option value="72">Past 72 hours</option></select></label>
+<label>Stage<select id="stageFilter"><option>Active inbox</option><option>Review</option><option>Shortlisted</option><option>Contacted</option><option>Archived</option></select></label>
+<label>Filter by text<input type="search" id="needle" placeholder="Role, author, company or board"></label></div>
+<p id="total"></p><div id="leads"></div></div>
+<details><summary>Older research and unverified leads</summary><p>These examples are outside the fresh feed. Confirm the original date and current availability.</p><div id="research"></div></details>
+</section>
+
+<section id="overview" hidden>
+<small>CAREER OVERVIEW</small><h1 id="greeting"></h1>
+<div class="metrics" id="facts"></div>
+<div class="panel"><h2>Search preferences</h2><div id="targets"></div>
+<p id="payPolicy"></p><button data-view="search">Build a job search</button></div>
+<div class="panel"><h2>Opportunities</h2><p>Use Hiring signals to search for LinkedIn posts and direct listings. Searches open on the source site. Open Company jobs for automatic employer scans.</p></div>
+</section>
+<section id="search" hidden><small>JOB SEARCH</small><h1>Build a search</h1>
+<div class="panel"><p>Choose from your saved preferences. Copy the search into a job board to see its listings.</p>
+<div id="choices"></div><label>Search terms<textarea id="terms" rows="3"></textarea></label><button id="copy">Copy search</button></div></section>
+<section hidden id="editor"><small>CAREER INTELLIGENCE &nbsp; / &nbsp; PROFILE</small><h1>Your career profile</h1>
+<form id="profile">
+<fieldset><legend>Experience</legend>
+<label class="wide">Full name<input name="name" required maxlength="120"></label>
+<label>Total years<input type="number" min="0" max="90" name="years" required></label>
+<label>Leadership years<input type="number" min="0" max="90" name="leadership" required></label>
+<label class="wide">Skills and experience<textarea name="skills" rows="4"></textarea></label>
+</fieldset>
+<fieldset><legend>Job preferences</legend>
+<p class="wide">Separate entries with commas or line breaks.</p>
+<label>Target roles<textarea name="roles" rows="5"></textarea></label>
+<label>Industries<textarea name="industries" rows="5"></textarea></label>
+<label>Functions<textarea name="functions" rows="5"></textarea></label>
+<label>Locations<textarea name="locations" rows="5"></textarea></label>
+<div class="wide">Work arrangements<div class="checks">
+<label><input type="checkbox" name="mode" value="Remote"> Remote</label>
+<label><input type="checkbox" name="mode" value="Hybrid"> Hybrid</label>
+<label><input type="checkbox" name="mode" value="On-site"> On-site</label></div></div>
+<label>Minimum pay (₹ lakh per year)<input type="number" min="0" max="10000" name="min_lpa" required></label>
+<label>Maximum pay (₹ lakh per year)<input type="number" min="0" max="10000" name="max_lpa" required></label>
+<label class="wide"><input type="checkbox" name="include_undisclosed"> Include jobs without disclosed pay</label>
+</fieldset>
+<footer><span id="version"></span><button type="button" id="discard">Reset changes</button><button>Save profile</button></footer></form>
+<details><summary>Change password</summary><form id="change">
+<label>Current password<input name="current" type="password" autocomplete="current-password" required></label>
+<label>New password (15–128 characters)<input name="replacement" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label>
+<button>Update and sign out</button></form></details></section></main></body></html>

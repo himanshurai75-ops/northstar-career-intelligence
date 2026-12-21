@@ -1,0 +1,13 @@
+.env*
+!.env.example
+.venv/
+.local/
+__pycache__/
+*.dump
+*.log
+*.pem
+*.bundle
+NORTHSTAR_MASTER_BUILD_PROMPT*
+node_modules/
+
+/pgsql/
