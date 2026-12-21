@@ -158,9 +158,11 @@ def opportunities(request:Request):
     from backend.northstar.discovery import snapshot,TRIGGER
     from backend.northstar.matching import ranked
     from backend.northstar.apify_search import employer_data
+    from backend.northstar.priority import annotate
     profile=read(request)
+    result=annotate(ranked(snapshot()|employer_data(profile.profile_key),profile),refresh=True)
     return dict(profile_key=profile.profile_key, revision=profile.revision,
-                queued=TRIGGER.exists(), **ranked(snapshot()|employer_data(profile.profile_key),profile))
+                queued=TRIGGER.exists(), **result)
 
 
 @api.post('/scan')

@@ -2,6 +2,7 @@
 import re
 from datetime import datetime,timezone
 from backend.northstar.discovery import BOARDS,canonical
+from backend.northstar.priority import closed,annotate
 
 WEIGHTS={'Role':20,'Function':20,'Industry':15,'Experience':15,'Location':10,'Pay':10,'Skills':10}
 
@@ -86,13 +87,16 @@ def ranked(data,p,now=None):
                            error=board.get('error'),count=sum(bool(j['listed']) for j in rows)))
         for x in rows:
             verified=datetime.fromisoformat(x['verified'])
-            active=x['listed'] and not board.get('error') and 0<=(now-verified).total_seconds()<86400
+            active=x['listed'] and not closed(x) and not board.get('error') and 0<=(now-verified).total_seconds()<86400
             age=(now-datetime.fromisoformat(x['published'])).total_seconds()/3600 if x['published'] else None
             bucket=0 if age is not None and 0<=age<=24 else 1 if age is not None and 0<=age<=72 else 2 if age is not None else 3
             k=(canonical(x['url']),norm(x['company']),norm(x['title']),norm(x['location']))
             previous=unique.get(k)
             refs=(previous or {}).get('references',[])+[x['key']]
-            if previous and previous['active'] and not active:
+            if previous and closed(previous):
+                previous['references']=refs
+                continue
+            if previous and previous['active'] and not active and not closed(x):
                 previous['references']=refs
                 continue
             unique[k]=dict(x,active=active,bucket=bucket,references=refs)
@@ -101,8 +105,10 @@ def ranked(data,p,now=None):
         j.update(score(j,p))
         if not p.include_undisclosed and not j['has_pay']:
             continue
+        if closed(j):
+            j['vacancy_status']='closed'
         j['description']=j['description'][:480]
         jobs.append(j)
     jobs.sort(key=lambda x:(not x['active'],x['bucket'], -(x['score'] or 0),-x['coverage'],
                             -datetime.fromisoformat(x['published']).timestamp() if x['published'] else 0,x['title']))
-    return dict(jobs=jobs,sources=sources,duplicates=sum(len(j['references'])-1 for j in jobs))
+    return annotate(dict(jobs=jobs,sources=sources,duplicates=sum(len(j['references'])-1 for j in jobs)),now)
