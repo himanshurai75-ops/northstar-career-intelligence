@@ -2596,7 +2596,16 @@ const desk=(()=>{
     state.textContent='Checking your saved records and discovery feeds…'
     rows.replaceChildren();stats.replaceChildren();tools.replaceChildren();chips.replaceChildren();sets={}
     const paths=['opportunities','alerts','leads','apify/leads','analytics/summary']
-    const [results]=await Promise.all([Promise.allSettled(paths.map(p=>request(p))),syncApps()])
+    const [results]=await Promise.all([Promise.allSettled(paths.map(async p=>{
+      try{return await request(p)}
+      catch(error){
+        if(p!=='analytics/summary'||ticket!==seq||profile_key!==key)throw error
+        const report=await request('analytics')
+        if(report?.profile_key!==key||!report.tables?.Source)throw error
+        const {Source,Activity,Schedule}=report.tables
+        return {profile_key:key,tables:{Source,Activity:Activity?.slice(0,21),Schedule}}
+      }
+    })),syncApps()])
     if(ticket!==seq||!key||profile_key!==key||el('desk').hidden)return
 
     const missing=[]
@@ -2614,7 +2623,7 @@ const desk=(()=>{
     const apps=records.map(x=>({...x,source:deskSource(x.url)}))
     sets={Review:review,Priority:review.filter(x=>x.priority),Pending:apps.filter(x=>!hasApplied(x)&&['Interested','To Apply'].includes(x.stage)),Applied:apps.filter(hasApplied),
       'Follow-ups':apps.filter(x=>due(x)&&x.stage!=='Offer'),Outreach:apps.filter(x=>x.contact||x.email||x.message||[closedStage,'Recruiter Contacted'].includes(x.stage)),Interviews:apps.filter(x=>['Interview','Final Round'].includes(x.stage)),Offers:apps.filter(x=>x.stage==='Offer')}
-    state.textContent=(missing.length?'Unavailable: '+missing.join(', ')+'. Refresh or restart Northstar. ':'')+'Priority requires a listed role published within 72 hours, 80% fit, 70% evidence and a matching function. No automatic applications or comments.'
+    state.textContent=(missing.length?'Unavailable: '+missing.join(', ')+'. Refresh or restart Northstar. ':'')+'Priority requires a recent application check, publication within 72 hours, at least 80% fit and 70% evidence, and a matching role, function, industry and location. No automatic applications or comments.'
     incomplete=missing.length>0
     reports();draw()
     const queue=review.filter(x=>pilot()?x.copilot:x.source!=='LinkedIn Posts')
@@ -2628,6 +2637,11 @@ const desk=(()=>{
           if(!current())return
           if(data.jd?.trim().length>=100)x.extractedJD=data.jd
         }catch{if(!current())return}
+        if(x.priority&&(!highMatch(x)||vacancyClosed(x))){
+          x.priority=false
+          sets.Priority=sets.Priority.filter(item=>item!==x)
+          draw()
+        }
         x.jdChecked=true
         showDescription(x)
         if((pilot()||assistant===modes[1])&&!incomplete&&!reasonFor(x)&&!drafts.has(x.url)){

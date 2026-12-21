@@ -19,13 +19,21 @@ const script=[
  cut('function signalText','function signalQuery'),cut('function recentVacancy', 'const stamp=iso'),
  cut('function listingKey','function explain('),cut('const hasApplied=', 'const knownApp='),
  'const picks=()=>Object.keys(sectors),feedback=[],dismissKeys=new Set(),currentProfile={roles:["Head of Operations"],functions:["Operations"],skills:["patient support"],locations:["Mumbai"],years:26,leadership:17},profile_key="abc",appReady=true,records=[app],closedStage="Closed";',
- 'const syncApps=async()=>{},request=async p=>{calls.push(p);return {profile_key,...data[p]}},controls=()=>{},external=node;',
+ 'const syncApps=async()=>{},request=async p=>{calls.push(p);if(data[p] instanceof Error)throw data[p];return {profile_key,...data[p]}},controls=()=>{},external=node;',
  cut('function action(', 'function canClose('),src.slice(src.indexOf('function deskSource(')),
  ';return {desk,deskQueue,readiness}'
 ].join('\n')
 const {desk,deskQueue,readiness}=Function('el','node','data','app','calls',script)(el,element,data,app,calls)
 ;(async()=>{
  await desk.load()
+ assert.ok(!calls.includes('analytics'))
+ calls.length=0
+ data.analytics=data['analytics/summary']
+ data['analytics/summary']=new Error('Not Found')
+ await desk.load()
+ assert.ok(calls.includes('analytics'))
+ assert.doesNotMatch(el('nsState').textContent,/Unavailable/)
+ data['analytics/summary']=data.analytics
  const buttons=el('nsStats').children
  assert.deepEqual(buttons.map(b=>b.children[0].text),[2,1,0,1,0,0,0,0])
  assert.equal(el('nsRows').children.length,2)
