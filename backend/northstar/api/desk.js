@@ -161,13 +161,18 @@ const desk=(()=>{
   const checks=new Map()
   let min=85
   const pilot=()=>assistant===modes[3]
-  const reasonFor=x=>pilot()?copilotReason(x,min):readiness(x)
+  function reasonFor(x){
+    const target=typeof linkedinTarget==='function'&&linkedinTarget(x.url)
+    const review=target&&listingReviewState(target)
+    if(review&&review.status!=='Open')return 'LinkedIn check - '+review.status
+    return pilot()?copilotReason(x,min):readiness(x)
+  }
   function verifyCard(x,box){
     const reason=reasonFor(x)
     box.append(node('strong',reason||'Eligible for preparation'))
     if(x.closed||x.easy===false)return
     const details=node('details','')
-    details.append(node('summary','Verify LinkedIn listing'))
+    details.append(node('summary','Confirm Easy Apply and JD for Copilot'))
     const fields={}
     for(const [k,label,value] of [['title','Job title',x.title],['company','Employer',x.company],['location','Location including country',x.location],['published','Posted on (local time)',x.published||x.posted],['description','Full job description',x.extractedJD]]){
       const wrap=node('label',label),input=node(k==='description'?'textarea':'input','')
@@ -205,7 +210,7 @@ const desk=(()=>{
     checks.clear();min=85;assistant=modes[0];resetDrafts()
     seq++;sets={};tables={};feeds=[];filter='';mode='Review';query.value=''
     el('desk').hidden=true
-    for(const n of [rows,stats,tools,chips,el("nsFocus"),state,el('nsHeading')])n.replaceChildren()
+    for(const n of [el('nsEvidence'),el("nsSnapshot"),rows,stats,tools,chips,el("nsFocus"),state,el('nsHeading')])n.replaceChildren()
   }
   function tab(label,fn,on){
     const b=action(label,fn);b.setAttribute('aria-pressed',String(on));return b
@@ -330,6 +335,7 @@ const desk=(()=>{
       const tag=x.id?x.stage:x.priority?'Priority':x.active?'Listed':'Verify listing'
       box.append(node('small',[x.source,x.channel,tag].filter(Boolean).join('  /  ')),node('h3',x.title))
       box.append(node('p',[x.company,x.location,x.applied&&'Applied '+x.applied,x.followup&&'Follow-up '+x.followup,x.fresh&&'Published within 72 hours',x.contact].filter(Boolean).join(' · ')))
+      box.append(external('Open original',x.url))
       if(x.dimensions){
         const d=node('details','')
         d.append(node('summary',(x.score??'—')+'% match · '+x.coverage+'% evidence coverage'))
@@ -355,7 +361,10 @@ const desk=(()=>{
         showDescription(x)
         box.append(x.jdPanel)
       }
-      box.append(external('Open original',x.url))
+      if(x.id){
+        if(x.stage!==closedStage)box.append(careerflowButton(()=>x))
+        box.append(careerflowButton(()=>x,true))
+      }
       if(x.id)box.append(action('Update record',()=>openApp(records.find(a=>a.id===x.id)||x)))
       else if(x.similar&&x.similar.id)box.append(action('Review existing application',()=>openApp(x.similar)),action('Different vacancy',()=>openApp(x)))
       else controls(box,x)
@@ -369,6 +378,133 @@ const desk=(()=>{
     x.jdPanel.replaceChildren(node('summary',label))
     if(x.extractedJD)x.jdPanel.append(node('p',x.extractedJD))
   }
+  function showEvidence(data,now=Date.now()){
+    const host=el('nsEvidence'),cloud=data[5]||{},local=data[4]?.tables||{}
+    const today=new Date(now+19800000).toISOString().slice(0,10)
+    const runs=(cloud.runs||[]).filter(r=>r.at.startsWith(today))
+    const slots=(local.Schedule||[]).slice(1).filter(r=>r[8]===today)
+    const activity=local.Activity?.slice(1)||[]
+    const lines=[['Source','Due IST','Started','Finished','Status','Output','Notes']]
+    for(const r of slots){
+      const event=activity.find(x=>x[0]===today+' '+r[3]&&x[1]==='Apify run'&&(x[2]===r[0]||r[0]==='Naukri'&&x[2]==='India Jobs Feed'))
+      const seconds=event?.[3].match(/\((\d+)s\)$/)?.[1]
+      const finish=r[9]||(seconds?new Date(Date.parse(today+'T'+r[3]+'Z')+Number(seconds)*1000).toISOString().slice(11,19)+' ≈':'')
+      const state=r[4]==='Completed'&&!finish&&!event?.[3].includes('Completed')?'Unconfirmed':r[4]
+      lines.push([r[0],r[2]||'—',r[3]||'—',finish||'—',state,typeof r[5]==='number'?r[5]+' results':'—',r[7]||''])
+    }
+    const fallback=!cloud.runs
+    if(!fallback)for(const h of [7,12,17,22]){
+      const when=String(h).padStart(2,'0')+':00'
+      const due=Date.parse(today+'T'+when+':00+05:30')
+      const r=runs.find(x=>Math.abs(Date.parse(x.at)-due)<=30*60000)
+      lines.push(['Gmail + employers',when,r?r.at.slice(11,16):'—','—',r?(r.issue?'Issues':'Completed'):now<due?'Upcoming':now<due+1800000?'Awaiting log':'Unconfirmed',r?r.emails+' emails':'—',r?(r.issue||r.feeds+' feeds OK'):''])
+    }
+    const done=lines.slice(1).filter(r=>r[4]==='Completed').length
+    const due=lines.slice(1).filter(r=>r[1]!=='—'&&r[4]!=='Upcoming').length
+    host.replaceChildren(node('h2','Scheduled scans · '+today+' IST'))
+    host.append(node('p',slots.length?done+' completed · '+due+' slots due'+(fallback?' · Apify only':''):'Apify schedule unavailable for today.'))
+    if(lines.length>1)host.append(table(lines))
+    if(lines.some(r=>String(r[3]).includes('≈')))host.append(node('p','≈ Finish estimated from recorded duration.'))
+    const alert=data[1]
+    if(alert?.configured)host.append(node('p','Google Alerts RSS · '+(alert.status||'Awaiting first check')))
+    const sync=node('p','');sync.id='nsSyncStatus'
+    if(typeof document!=='undefined')sync.textContent=el('sheetStatus')?.textContent||'Checking Google Sheets…'
+    host.append(sync)
+    const imported=(alert?.items||[]).filter(x=>x.note?.startsWith('Gmail | ')).map(x=>{
+      const parts=x.note.split(' | ')
+      return {...x,found:parts[2].replace(' ','T')+':00+05:30',tab:parts[1],mail:true}
+    })
+    const mail=(cloud.items||imported).filter(x=>x.mail)
+    const todayMail=mail.filter(x=>x.found.startsWith(today))
+    host.append(action('Gmail discovery and JD scores',()=>visit('alerts')))
+    host.append(node('h3','Cloud shortlist / Gmail · '+(runs.length?runs.reduce((sum,r)=>sum+r.emails,0)+' emails checked · ':'')+todayMail.length+' links found today in available records'))
+    if(fallback||cloud.error)host.append(node('p',cloud.error||'Imported snapshot only. Restart Northstar to enable automatic cloud reads.'))
+    if(cloud.runs?.length)host.append(node('p','Last cloud run '+cloud.runs[0].at.slice(0,16).replace('T',' ')+' IST · '+runs.reduce((n,r)=>n+r.leads,0)+' new priority leads today across all cloud sources.'))
+    if(cloud.bounded?.length||cloud.skipped)host.append(node('p','Partial history · '+(cloud.skipped||0)+' invalid records · '+(cloud.bounded||[]).join(', ')))
+    const reasons=new Map()
+    for(const r of runs)for(const [k,v] of Object.entries(r.screen||{}))reasons.set(k,(reasons.get(k)||0)+v)
+    if(reasons.size)host.append(node('p','Screening today · '+[...reasons].map(([k,v])=>k+' '+v).join(' · ')))
+    const details=node('details','')
+    const used=new Set((appReady?records:[]).map(x=>deskKey(x.url)))
+    const queue=mail.filter(x=>{
+      if(!URL.canParse(x.url)||!x.url.startsWith('https://')||!Number.isFinite(Date.parse(x.found))||now-Date.parse(x.found)>72*3600000||Date.parse(x.found)>now)return false
+      const key=deskKey(x.url)
+      if(used.has(key)||dismissKeys.has(listingKey(x.url))||typeof suppressed==='function'&&suppressed(x))return false
+      used.add(key);return true
+    }).sort((a,b)=>b.found.localeCompare(a.found))
+    details.append(node('summary','Review cloud shortlist links · '+queue.length+' in the last 72 hours'),node('p','Before industry filters. Verify location, sector, original posting date and vacancy status. Tracked and dismissed links are excluded.'))
+    if(!appReady)details.append(node('p','Application history unavailable. Check for earlier applications before proceeding.'))
+    for(const x of queue){
+      const box=node('article','')
+      box.append(node('strong',x.title),node('p',[x.source,x.found.slice(0,16).replace('T',' ')+' IST',(x.review_note||x.note||'').split(' | ').at(-1)].join(' · ')),external('Verify listing',x.url))
+      if(appReady)controls(box,x)
+      details.append(box)
+    }
+    host.append(details,action('View analytics',()=>visit('analytics')))
+    if(cloud.book&&/^[\w-]+$/.test(cloud.book))host.append(external('Northstar · leads and runs','https://docs.google.com/spreadsheets/d/'+cloud.book+'/edit'))
+  }
+  function showDiscovery(data,missing,now=Date.now()){
+    const host=el('nsSnapshot'),cards=node('div','')
+    const day=t=>new Date(t+19800000).toISOString().slice(0,10)
+    const today=day(now),yesterday=day(now-86400000)
+    const monday=day(now-((new Date(today).getUTCDay()+6)%7)*86400000)
+    const date=iso=>new Date(iso+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})
+    const links=new Map()
+    const unknown=new Set()
+    for(const [i,feed] of data.slice(0,4).entries()){
+      for(const row of feed.jobs||feed.items||[]){
+        const key=deskKey(row.url||'')
+        if(!key)continue
+        const time=Date.parse([row.first_seen,row.received,row.first_seen_at,row.captured][i])
+        if(!Number.isFinite(time)||time>now){unknown.add(key);continue}
+        const source=deskSource(row.url)
+        const isPost=source==='LinkedIn Posts'||/post/i.test(row.kind||'')
+        const type=isPost?(source.startsWith('LinkedIn')?'posts':'otherPosts'):i===0?'company':i===3||row.via_apify?'apify':i===1?'alerts':'leads'
+        const prior=links.get(key)
+        const entry=prior||{time,type,high:false,scored:false}
+        if(time<entry.time){entry.time=time;entry.type=type}
+        if(row.score!=null&&row.score!==''){entry.scored=true;entry.high ||= Number(row.score)>=80}
+        links.set(key,entry)
+      }
+    }
+    const undated=[...unknown].filter(k=>!links.has(k)).length
+    const labels=[['total','Unique discoveries'],['company','Company / ATS jobs'],['alerts','Job alerts'],['apify','Apify jobs'],['leads','Saved job leads'],['posts','LinkedIn posts'],['otherPosts','Other posts'],['high','Matches at 80%+']]
+    const periods=[['Today’s discovery',today,today],['Yesterday’s results',yesterday,yesterday],['This week so far',monday,today]]
+    const counts=periods.map(([,start,end])=>{
+      const d={total:0,company:0,alerts:0,apify:0,leads:0,posts:0,otherPosts:0,high:0,scored:0}
+      for(const x of links.values()){
+        const when=day(x.time)
+        if(when<start||when>end)continue
+        d.total++;d[x.type]++;if(x.scored)d.scored++;if(x.high)d.high++
+      }
+      return d
+    })
+    for(const [i,[title,start,end]] of periods.entries()){
+      const card=node('article',''),metrics=node('dl',''),d=counts[i]
+      card.append(node('small',(i===2?date(start)+' – ':'')+date(end)+' IST'),node('h2',title))
+      for(const [field,label] of labels){
+        if(['leads','otherPosts'].includes(field)&&!counts.some(c=>c[field]))continue
+        const row=node('div','')
+        const value=field==='high'?(d.scored?d.high+' / '+d.scored:'—'):d[field]
+        row.append(node('dt',label),node('dd',value))
+        metrics.append(row)
+      }
+      if(data[5]?.runs){
+        const group=data[5].runs.filter(x=>x.at.slice(0,10)>=start&&x.at.slice(0,10)<=end)
+        const row=node('div','')
+        row.append(node('dt','Gmail emails checked'),node('dd',group.length?group.reduce((n,r)=>n+r.emails,0):'—'))
+        metrics.append(row)
+      }
+      card.append(metrics)
+      cards.append(card)
+    }
+    const unavailable=missing.filter(x=>x!=='analytics/summary')
+    if(unavailable.length===4){host.replaceChildren(node('p','Discovery feeds unavailable. Refresh records to retry.'));return}
+    const note=(unavailable.length?'Partial results. Missing '+unavailable.join(', ')+'. ':'')+
+      'All feeds before filters. Each link counts once at its earliest saved discovery, receipt or capture date. Matches show high scores out of scored listings. Week starts Monday.'+
+      (undated?' Excluded '+undated+' records without a valid discovery time.':'')
+    host.replaceChildren(cards,node('p',note))
+  }
   async function load(){
     const ticket=++seq,key=profile_key
     resetDrafts()
@@ -380,18 +516,28 @@ const desk=(()=>{
       if(Number.isInteger(n)&&n>=80&&n<=100)min=n
       if(pilot()&&mode==='Review'&&!sets.Review)mode='Easy Apply review'
     }catch{}
+    el('nsEvidence').replaceChildren()
+    el('nsSnapshot').replaceChildren(node('p','Loading discovery results…'))
     el('nsFocus').replaceChildren()
     state.textContent='Checking your saved records and discovery feeds…'
     rows.replaceChildren();stats.replaceChildren();tools.replaceChildren();chips.replaceChildren();sets={}
-    const paths=['opportunities','alerts','leads','apify/leads','analytics/summary']
+    const paths=['opportunities','alerts','leads','apify/leads','analytics/summary','cloud/inbox']
     const [results]=await Promise.all([Promise.allSettled(paths.map(p=>request(p))),syncApps()])
     if(ticket!==seq||!key||profile_key!==key||el('desk').hidden)return
 
     const missing=[]
     const data=results.map((r,i)=>{
       if(r.value?.profile_key===key)return r.value
-      missing.push(paths[i]);return {}
+      if(i!==5)missing.push(paths[i]);return {}
     })
+    showDiscovery(data,missing)
+    if(data[4]?.tables?.Schedule?.[0]?.length===9){
+      el('nsEvidence').replaceChildren(node('p','Checking scheduled scans against the full activity log...'))
+      request('analytics').then(full=>{
+        if(ticket===seq&&key===profile_key&&full.profile_key===key&&!el('desk').hidden)
+          showEvidence([...data.slice(0,4),full,data[5]])
+      }).catch(()=>{if(ticket===seq&&key===profile_key&&!el('desk').hidden)showEvidence(data)})
+    }else showEvidence(data)
     if(globalThis.postBoard?.centre)postBoard.centre(data,()=>ticket===seq&&key===profile_key&&!el('desk').hidden).catch(e=>{if(ticket===seq)el('nsFocus').textContent='Post review unavailable. '+e.message})
     if(!appReady){state.textContent='Application records unavailable. Check for prior contact before outreach.';return}
     feeds=data.slice(0,4).map(r=>r.jobs||r.items||[])
@@ -403,7 +549,7 @@ const desk=(()=>{
     sets={Review:review,Priority:review.filter(x=>x.priority),Pending:apps.filter(x=>!hasApplied(x)&&['Interested','To Apply'].includes(x.stage)),Applied:apps.filter(hasApplied),
       'Follow-ups':apps.filter(x=>due(x)&&x.stage!=='Offer'),Outreach:apps.filter(x=>x.contact||x.email||x.message||[closedStage,'Recruiter Contacted'].includes(x.stage)),Interviews:apps.filter(x=>['Interview','Final Round'].includes(x.stage)),Offers:apps.filter(x=>x.stage==='Offer')}
     state.textContent=(missing.length?'Unavailable: '+missing.join(', ')+'. Refresh or restart Northstar. ':'')+'Priority requires a listed role published within 72 hours, 80% fit, 70% evidence and a matching function. No automatic applications or comments.'
-    incomplete=missing.length>0
+    incomplete=missing.some(path=>path!=='analytics/summary')
     reports();draw()
     const queue=review.filter(x=>pilot()?x.copilot:x.source!=='LinkedIn Posts')
     let cursor=0
@@ -429,7 +575,11 @@ const desk=(()=>{
   }
   query.oninput=()=>{limit=15;draw()}
   el('nsRefresh').onclick=load
-  return {load,clear}
+  function resetVerification(key){
+    checks.delete(key)
+    if(assistant!==modes[0]&&!el('desk').hidden){resetDrafts();draw()}
+  }
+  return {load,clear,resetVerification}
 })()
 
 

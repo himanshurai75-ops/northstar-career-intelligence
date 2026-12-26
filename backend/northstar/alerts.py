@@ -23,7 +23,7 @@ from backend.northstar.discovery import ROOT,stamp,date
 LOCAL=ROOT/'.local'
 ALERTS=LOCAL/'alerts'
 
-ALLOWED={'LinkedIn Posts','LinkedIn Jobs','Indeed','Naukri','iimjobs'}
+ALLOWED={'LinkedIn Posts','LinkedIn Jobs','Indeed','Naukri','iimjobs','Glassdoor'}
 
 
 def bind_initial(conn):
@@ -57,12 +57,17 @@ def link(raw):
         u=urlsplit((q.get('redirect') or q.get('url') or q.get('q') or [''])[0])
     if u.scheme!='https' or u.hostname!=u.netloc.lower():
         raise ValueError()
+    if u.hostname in ('iimjobs.com','www.iimjobs.com') and u.path=='/one-click-apply':
+        ref=parse_qs(u.query).get('jobId',[''])[0]
+        if not re.fullmatch(r'[0-9]{4,12}',ref): raise ValueError()
+        return identify('https://www.iimjobs.com/j/job-'+ref)
     path=u.path
     if u.hostname in ('www.linkedin.com','linkedin.com','in.linkedin.com'):
         path=re.sub('^/comm/','/',path)
     if u.hostname=='www.naukri.com':
         path=re.sub('^/jd/','/',path)
-    if u.hostname in ('www.indeed.com','in.indeed.com','indeed.com') and 'jk' in parse_qs(u.query):
+    if u.hostname in ('www.indeed.com','in.indeed.com','indeed.com') and ('jk' in parse_qs(u.query) or 'vjk' in parse_qs(u.query)):
+        if 'jk' not in parse_qs(u.query):u=u._replace(query='jk='+parse_qs(u.query)['vjk'][0])
         path='/viewjob'
     board,key,url=identify(u._replace(path=path).geturl())
     if board not in ALLOWED:
@@ -73,7 +78,7 @@ def link(raw):
 def extract_eml(raw):
     msg=BytesParser(policy=policy.default).parsebytes(raw)
     sender=parseaddr(str(msg.get('From','')))[1].lower().split('@')[-1]
-    if not any(sender==d or sender.endswith('.'+d) for d in ('linkedin.com','naukri.com','indeed.com','iimjobs.com')):
+    if not any(sender==d or sender.endswith('.'+d) for d in ('linkedin.com','naukri.com','indeed.com','indeedmail.com','iimjobs.com','glassdoor.com','glassdoor.co.in')):
         return
     if re.search(r'your application|application received|indeed application|applied for|unsuccessful|rejection|interview invitation',str(msg.get('Subject','')),re.I):
         return

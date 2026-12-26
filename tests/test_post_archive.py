@@ -20,6 +20,9 @@ class Posts(TestCase):
             self.assertIn('looking for',daily)
             self.assertEqual(len(item['searchQueries']),4)
         self.assertEqual(q[0]['maxPosts'],4)
+        cycle=[a.payload('Hiring posts',4,now+timedelta(days=i))['searchQueries'] for i in range(6)]
+        self.assertTrue(all('hospital operations' in item[1] for item in cycle))
+        self.assertEqual(len(set(sum(cycle,[]))),14)
 
     def test_recover(self):
         with TemporaryDirectory() as tmp,patch.object(a,'BASE',Path(tmp)),patch.object(a,'protect',return_value=b'test'):

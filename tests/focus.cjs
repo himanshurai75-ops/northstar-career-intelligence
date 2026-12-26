@@ -1,6 +1,6 @@
 const fs=require('fs'),assert=require('node:assert/strict')
 const code=fs.readFileSync('backend/northstar/api/account.js','utf8')
-const focus=Function('return '+code.slice(code.indexOf('function alertFocusMatch'),code.indexOf('function renderAlerts')))()
+const focus=Function(code.slice(code.indexOf('function signalText'),code.indexOf('function screenPost'))+'return '+code.slice(code.indexOf('function alertFocusMatch'),code.indexOf('function renderAlerts')))()
 for(const [title,ok] of [['Head of Operations - Sea Bird Medicare',true],['General Manager Operations GEM Hospital',true],['Hospital Pharmacy Manager',false],['Head Information Technology Operations Hospital',false],['Director of Customer Success',false]])assert.equal(focus({title,url:''},'health'),ok)
 assert(focus({source:'LinkedIn Posts'},'posts'))
 assert(focus({title:'Director of Customer Success',url:''},'senior'))

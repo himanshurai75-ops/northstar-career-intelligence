@@ -106,19 +106,25 @@ def payload(name,cents,now):
         return dict(keywords=['("healthcare" OR "hospital" OR "telehealth") AND ("operations" OR "patient experience")'],
                     location='India',datePosted='past24h',onlyNew=True,maxItems=min(90,cents*30),includeDescription=True)
     if name=='Hiring posts':
+        # Keep four queries and the existing daily cap. Avoid requiring India
+        # in every post: employers often give just the city or branch.
         groups=(
-            '("hospital operations" OR "clinical operations" OR "patient experience")',
-            '("head of operations" OR "director of operations" OR "operations head")',
-            '("customer experience" OR "customer success" OR "customer support")',
-            '("chief of staff" OR "founders office" OR "business strategy")',
-            '("service delivery" OR "process excellence" OR "contact center")',
-            '("city head" OR "business head" OR "cluster head" OR "regional head")',
-            '("wellness" OR "diagnostics" OR "clinic") AND operations')
-        offset=3*now.astimezone(IST).date().toordinal()%len(groups)
-        intent='(hiring OR "join my team" OR "looking to hire" OR "referrals welcome")'
-        # City-only posts often omit India and put hiring hashtags at the end.
-        queries=['(telehealth OR telemedicine OR "virtual care") AND (head OR director OR VP OR lead) AND (hiring OR "looking for" OR seeking OR "interested candidates")']
-        queries.extend(f'{intent} AND {groups[(offset+i)%len(groups)]} AND India' for i in range(3))
+            'hiring "head of operations" healthcare',
+            'hiring "patient experience" hospital',
+            'hiring "clinical operations" manager',
+            'hiring "customer experience" healthtech',
+            'hiring "service delivery" healthcare India',
+            'hiring "clinic operations"',
+            'hiring "operations head" diagnostics',
+            'hiring "business head" healthcare India',
+            'hiring "operations manager" telemedicine',
+            'hiring "city head" healthcare',
+            'hiring "chief of staff" healthtech',
+            'hiring "operations director" healthcare')
+        offset=2*now.astimezone(IST).date().toordinal()%len(groups)
+        queries=['(telehealth OR telemedicine) AND (head OR director) AND (hiring OR "looking for")',
+                 'hiring "hospital operations"']
+        queries.extend(groups[(offset+i)%len(groups)] for i in range(2))
         return dict(searchQueries=queries,postedLimitDate=(now-timedelta(hours=72)).isoformat(),
                     sortBy='date',maxPosts=max(1,min(4,cents)),scrapeComments=False,scrapeReactions=False)
     if name=='Indeed':
@@ -348,6 +354,11 @@ def run_events(profile):
         end=item.get('end')
         text=item['message']
         if end:
+            if 'Completed' in text:
+                name=text.partition(' - ')[0]
+                slot=next((v[2] for v in PLAN if v[0]==name),None)
+                if slot is not None:
+                    text+=f" | Scheduled {slot:02d}:00 IST | Finished {datetime.fromtimestamp(end,IST):%H:%M:%S} IST"
             text+=f" ({max(0,round(end-start))}s)"
         elif now-start>900:
             text+=' | No completion recorded'
@@ -383,8 +394,21 @@ def tick(folder):
                 save(folder/'runs.json',history)
                 status.update(next=pause,message='Checking '+job[0]+'...',started=ts)
                 save(path,status)
-        except Exception:
-            status.update(next=ts+3600,message='Paused. Check the connection, Free plan and account limits. Retrying in one hour.')
+        except Exception as exc:
+            # No actor has been requested here. Keep reservations and Free checks intact.
+            delay,reason=3600,'Local credentials, account response or reservation unavailable'
+            if isinstance(exc,httpx.RequestError):
+                delay,reason=300,'Network unavailable during account check'
+            elif isinstance(exc,httpx.HTTPStatusError):
+                code=exc.response.status_code
+                reason=f'Apify account check HTTP {code}'
+                if 500<=code<600:
+                    delay=600
+            elif isinstance(exc,ValueError) and str(exc) in (
+                    'Free plan required','Invalid billing cycle','Missing limits','Invalid free allowance'):
+                reason=str(exc)
+            retry=datetime.fromtimestamp(ts+delay,IST).strftime('%d %b %H:%M IST')
+            status.update(next=ts+delay,message=f'Paused. {reason}. Next check {retry}.')
             save(path,status)
             return
     counts=None

@@ -9,11 +9,14 @@
 <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
 <button>Sign in</button></form>
 <nav id="tabs" hidden aria-label="Workspace">
-<button data-view="desk">Command centre</button><button data-view="pipeline">Applications</button><button data-view="linkedin">LinkedIn posts</button><button data-view="signals">Hiring signals</button><button data-view="alerts">Job alerts</button><button data-view="extracted">APIFY</button><button data-view="vacancies">Company jobs</button><button data-view="analytics">Analytics</button><button data-view="dismissed">Dismissed</button><button data-view="overview">Overview</button><button data-view="search">Job search</button><button data-view="editor">My profile</button></nav>
+<button data-view="desk">Command centre</button><button data-view="pipeline">Applications</button><button type="button" id="cfShortcut">Careerflow sync</button><button data-view="linkedin">LinkedIn posts</button><button data-view="signals">Hiring signals</button><button data-view="alerts">Job alerts</button><button data-view="extracted">APIFY</button><button data-view="vacancies">Company jobs</button><button data-view="analytics">Analytics</button><button data-view="dismissed">Dismissed</button><button data-view="overview">Overview</button><button data-view="search">Job search</button><button data-view="editor">My profile</button></nav>
 <div id="scopeBar" hidden><label>Discovery industries<select id="sector"></select></label>
 <div><label><input type="checkbox" id="roleScope" checked> Operations and customer experience leadership only</label><p>Engineering, real estate and unknown sectors are hidden. Tracked applications stay visible.</p></div></div>
 <section id="desk" hidden>
-<div class="nsTop"><div><small>NORTHSTAR / 2.0</small><h1>Command centre</h1></div><button id="nsRefresh">Refresh records</button></div>
+<div class="nsTop"><div><small>NORTHSTAR / 2.0</small><h1>Discovery snapshot</h1></div><button id="nsRefresh">Refresh records</button></div>
+<div id="nsSnapshot" aria-label="Discovery performance" role="region" aria-live="polite"></div>
+<section id="nsEvidence" aria-label="Scheduled scans and Gmail"></section>
+<div id="nsScope"></div>
 <div id="nsFocus"></div><h2>Jobs &amp; applications</h2>
 <p id="nsState" role="status"></p>
 <div id="nsStats"></div>
@@ -36,7 +39,7 @@
 <p>In <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Cloud</a>, enable the Sheets API, configure OAuth consent and add yourself as a test user if required. Create a Desktop app OAuth client in <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>. Download its JSON file and choose it here. Sign in from 127.0.0.1 in the same browser.</p>
 <label>Desktop client JSON<input type="file" accept=".json" id="googleClient"></label>
 <button id="sheetConnect">Connect and sync all tables</button></div>
-<button id="sheetSync">Sync now</button><button id="sheetStop" hidden>Disconnect</button>
+<button id="sheetSync">Sync now</button><button id="sheetRenew" hidden>Renew Google access</button><button id="sheetStop" hidden>Disconnect</button>
 <p>Northstar checks for changes after saves and every minute while signed in with the board open. Pending updates sync on return. Disconnect removes the local token and leaves the workbook in Drive.</p>
 </details></section>
 <section id="dismissed" hidden>
@@ -61,6 +64,22 @@
 <section id="pipeline" hidden>
 <small>CAREER INTELLIGENCE</small><h1>Application dashboard</h1>
 <div class="metrics" id="pipelineStats"></div>
+<div class="panel" id="cfSync" tabindex="-1">
+<h2>Careerflow background sync</h2>
+<p>Every 15 minutes while Northstar runs, eligible Interested and To Apply records are copied to Saved with role, company and link. Linked records can advance to Interviewing, Offer or Rejected. Applied and conflicting stages require manual review.</p>
+<p id="cfState" role="status">Checking connection…</p>
+<div id="cfBlocked" hidden>
+<p>Save your work, then sign out of Windows and sign back in. Northstar starts automatically at sign-in. Reopening the browser alone keeps the old server running.</p>
+<p>Return to <strong>Careerflow sync</strong> and select <strong>Connect Careerflow</strong> to authorise the local board.</p>
+<button type="button" disabled>Connect Careerflow</button> <button type="button" id="cfRetry">Check server again</button></div>
+<div id="cfSetup" hidden>
+<label><input type="checkbox" id="cfContacts" checked> Include saved outreach contacts (name, company and email when available)</label>
+<label><input type="checkbox" id="cfHistory"> Also check existing records on each sync</label>
+<p>Only new or edited application records sync by default. No discovery changes, document uploads, submissions or messages. Careerflow changes do not overwrite Northstar.</p>
+<button id="cfStart" type="button">Connect Careerflow</button></div>
+<div id="cfActive" hidden><button id="cfNow" type="button">Sync now</button>
+<button id="cfStop" type="button">Disconnect</button></div>
+<div id="cfIssues"></div></div>
 <div id="pipelineSummary" class="panel"></div>
 <div class="panel"><h2>Applications and follow-ups</h2>
 <button id="newApp">Add a job</button>
@@ -122,7 +141,7 @@
 <small>APIFY DISCOVERY</small><h1>Extracted leads</h1>
 <p>All saved Apify leads, including applied and dismissed roles. Repeat links appear once. Check the original for availability.</p>
 <div class="panel">
-<div class="pair"><label>Portal<select id="rawPortal"><option value="">All portals</option><option>LinkedIn</option><option>Naukri</option><option>Indeed</option><option>iimjobs</option></select></label>
+<div class="pair"><label>Portal<select id="rawPortal"><option value="">All portals</option><option>LinkedIn</option><option>Naukri</option><option>Indeed</option><option>iimjobs</option><option>Glassdoor</option></select></label>
 <label>Search leads<input type="search" id="rawFind" placeholder="Title, company or location"></label></div>
 <button id="rawReload">Refresh leads</button>
 <details><summary>Import Apify JSON · Indeed and other portals</summary>
@@ -133,6 +152,7 @@
 </section>
 <section id="alerts" hidden>
 <small>PRIVATE DISCOVERY</small><h1>Job alerts</h1>
+<div class="panel" id="gmailIntake"></div>
 <div class="panel" id="apifyPanel">
 <h2>Apify discovery</h2>
 <p id="apifyStatus" role="status">Checking connection...</p>
@@ -163,7 +183,7 @@
 <p class="muted">Sorted by phrases in your profile and operations keywords. Dates show the alert or feed time. Check the original listing for availability and publication date.</p>
 <p id="postCheck" role="status"></p>
 <div class="pair"><label>Focus<select id="alertFocus"><option value="all">All opportunities</option><option value="health">Healthcare operations leadership</option><option value="senior">Operations and CX leadership</option><option value="posts">LinkedIn hiring signals</option><option value="filtered">Filtered posts</option></select></label>
-<label>Source<select id="alertSource"><option>All sources</option><option>LinkedIn Posts</option><option>LinkedIn Jobs</option><option>Naukri</option><option>Indeed</option><option>iimjobs</option></select></label>
+<label>Source<select id="alertSource"><option>All sources</option><option>LinkedIn Posts</option><option>LinkedIn Jobs</option><option>Naukri</option><option>Indeed</option><option>iimjobs</option><option>Glassdoor</option></select></label>
 <label>Alert received<select id="alertAge"><option value="0">All dates</option><option value="24">Last 24 hours</option><option value="72">Last 72 hours</option></select></label>
 <label>Search title and company<input type="search" id="alertQuery" placeholder="Operations, hospital, clinic…"></label>
 <label>Review<select id="alertReview"><option>All alerts</option><option>Unsaved</option><option>Saved</option></select></label></div>
@@ -177,7 +197,7 @@
 <a href="https://www.google.com/alerts" rel="noopener noreferrer" target="_blank">Open Google Alerts</a>
 <form id="feedSettings"><label>Google Alerts RSS link<input id="feedUrl" type="password" autocomplete="off" required placeholder="https://www.google.com/alerts/feeds/…"></label><button>Connect feed</button></form>
 <p id="feedState"></p><button id="feedOff" hidden>Disconnect feed</button></details>
-<details><summary>Add more job alert emails</summary><p>Gmail is not continuously connected. Save original job alert emails as .eml files to your private folder below and refresh this tab. Only supported board links are extracted.</p><code id="alertPath"></code></details>
+<details><summary>Add more job alert emails</summary><p>Cloud Gmail scans and manually imported email files are separate. Check the Command centre for the latest recorded scan. Save original job alert emails as .eml files to your private folder below and refresh this tab. Only supported board links are extracted.</p><code id="alertPath"></code></details>
 </section>
 
 <section id="linkedin" hidden>
@@ -257,4 +277,4 @@
 <details><summary>Change password</summary><form id="change">
 <label>Current password<input name="current" type="password" autocomplete="current-password" required></label>
 <label>New password (15–128 characters)<input name="replacement" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label>
-<button>Update and sign out</button></form></details></section></main></body></html>
+<button>Update and sign out</button></form></details></section><dialog id="cfDialog" aria-labelledby="cfTitle"></dialog></main></body></html>

@@ -191,6 +191,12 @@ def install(app):
     apify_search.register(api,private,audit)
     from backend.northstar import linkedin
     linkedin.register(api,private)
+    from backend.northstar import careerflow
+    careerflow.register(api,private)
+    from backend.northstar import cloud_inbox
+    cloud_inbox.register(api,private)
+    from backend.northstar import gmail_intake
+    gmail_intake.register(api,private)
     app.include_router(api)
 
     @app.get('/linkedin.js',include_in_schema=False)

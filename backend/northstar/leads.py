@@ -34,7 +34,7 @@ def identify(url):
     q=parse_qs(u.query)
     source=key=''
     if host in ('linkedin.com','www.linkedin.com','in.linkedin.com'):
-        post=re.fullmatch(r'/posts/[\w-]*?(?:activity|share|ugcPost)-(\d{10,22})(?:-[\w-]+)?|/feed/update/urn:li:(?:activity|share|ugcPost):(\d{10,22})',path)
+        post=re.fullmatch(r'/posts/[\w%.-]*?(?:activity|share|ugcPost)-(\d{10,22})(?:-[\w-]+)?|/feed/update/urn:li:(?:activity|share|ugcPost):(\d{10,22})',path)
         job=re.fullmatch(r'/jobs/view/(?:[\w%.-]+-)?(\d{6,18})',path)
         if post:
             return 'LinkedIn Posts',post[1] or post[2],'https://www.linkedin.com'+path
@@ -44,6 +44,10 @@ def identify(url):
         key=q.get('jk',[''])[0]
         if re.fullmatch('[a-zA-Z0-9]{8,32}',key):
             return 'Indeed',key,'https://'+host+'/viewjob?'+urlencode({'jk':key})
+    elif host in ('glassdoor.co.in','www.glassdoor.co.in','glassdoor.com','www.glassdoor.com') and path in ('/partner/jobListing.htm','/job-listing/job-JV.htm'):
+        ref=(q.get('jobListingId') or q.get('jl') or [''])[0]
+        if re.fullmatch(r'[0-9]{7,18}',ref):
+            return 'Glassdoor',ref,'https://www.glassdoor.co.in/partner/jobListing.htm?jobListingId='+ref
     elif host in ('www.naukri.com','naukri.com') and path.startswith('/job-listings-'):
         source='Naukri'
         key=re.search(r'-(\d{8,18})$',path)

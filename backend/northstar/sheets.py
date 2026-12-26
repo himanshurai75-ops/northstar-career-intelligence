@@ -57,7 +57,7 @@ def post(url,**kw):
     try:
         r=httpx.post(url,timeout=25,**kw)
         if r.status_code in (400,401) and url==TOKEN:
-            raise HTTPException(409,'Google sign-in expired or invalid. Disconnect and reconnect.')
+            raise HTTPException(409,'Google sign-in expired or invalid. Renew Google access in Analytics.')
         if r.status_code==403:
             raise HTTPException(409,'Check the Sheets API and Google account permissions.')
         if r.status_code==404:
@@ -84,6 +84,8 @@ def batch(tables,ids):
             'cell':{'userEnteredFormat':fmt},'fields':'userEnteredFormat'}})
         requests.append({'updateDimensionProperties':{'range':{'sheetId':sid,'dimension':'COLUMNS','startIndex':0,'endIndex':len(rows[0])},
             'properties':{'pixelSize':185},'fields':'pixelSize'}})
+        if name=='Gmail Scores':
+            requests.append({'updateDimensionProperties':{'range':{'sheetId':sid,'dimension':'COLUMNS','startIndex':9,'endIndex':10},'properties':{'pixelSize':530},'fields':'pixelSize'}})
         if name=='Activity' and len(rows[0])==4:
             for col,width in [(2,275),(3,480)]:
                 requests.append({'updateDimensionProperties':{'range':{'sheetId':sid,'dimension':'COLUMNS',
@@ -106,6 +108,12 @@ def ensure_tabs(path,data,tables,headers):
     except (httpx.HTTPError,ValueError):
         raise HTTPException(503,'Cannot read Google workbook tabs. Retry later.') from None
     pending=data.setdefault('pending',{})
+    # Adopt only a verified, explicitly provisioned tab in this paired workbook.
+    provision=path.with_suffix('.intake-tab')
+    if 'Gmail Scores' in missing and provision.is_file():
+        spec=json.loads(provision.read_text('utf8'))
+        if spec.get('book')==data['id'] and existing.get(spec.get('tab'))=='Gmail Scores':
+            pending['Gmail Scores']=[spec['tab'],'Gmail Scores']
     create=[]
     for name in missing:
         if name in pending and existing.get(pending[name][0])==pending[name][1]:
@@ -166,12 +174,25 @@ def register(api,private):
     @api.post('/sheets/connect')
     def connect(body:Client,request:Request):
         path=account(request,body)
+        return begin(path,dict(client_id=body.client_id,client_secret=body.client_secret.get_secret_value()),None)
+
+    @api.post('/sheets/renew')
+    def renew(body:Target,request:Request):
+        path=account(request,body)
+        with LOCK:
+            if not path.exists():
+                raise HTTPException(409,'Connect Google Sheets first.')
+            saved=json.loads(protect(path.read_bytes(),True))
+            if not saved.get('id'):
+                raise HTTPException(409,'No existing workbook to renew.')
+            return begin(path,saved['client'],saved['id'])
+
+    def begin(path,client,book):
         verifier=secrets.token_urlsafe(48)
         state=secrets.token_urlsafe(32)
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
-        client=dict(client_id=body.client_id,client_secret=body.client_secret.get_secret_value())
-        PENDING[path]=(time.monotonic(),state,verifier,client)
-        args=dict(client_id=body.client_id,response_type='code',redirect_uri=REDIRECT,access_type='offline',
+        PENDING[path]=(time.monotonic(),state,verifier,client,book)
+        args=dict(client_id=client['client_id'],response_type='code',redirect_uri=REDIRECT,access_type='offline',
                   scope='https://www.googleapis.com/auth/drive.file',prompt='consent',state=state,
                   code_challenge=challenge,code_challenge_method='S256')
         return {'url':'https://accounts.google.com/o/oauth2/v2/auth?'+urlencode(args)}
@@ -181,14 +202,28 @@ def register(api,private):
         path=account(request,body)
         with LOCK:
             pending=PENDING.get(path)
-            if not pending or time.monotonic()-pending[0]>600 or pending[1]!=body.state or path.exists():
-                raise HTTPException(409,'Start again from Analytics or disconnect the existing sheet.')
-            _,_,verifier,client=PENDING.pop(path)
+            if not pending or time.monotonic()-pending[0]>600 or pending[1]!=body.state or path.exists()!=bool(pending[4]):
+                raise HTTPException(409,'Start again from Analytics.')
+            _,_,verifier,client,book=PENDING.pop(path)
+            saved=json.loads(protect(path.read_bytes(),True)) if book else dict(client=client)
+            if saved.get('id')!=book or saved['client']!=client:
+                raise HTTPException(409,'Connection changed. Start again from Analytics.')
             result=post(TOKEN,data={**client,'code':body.code.get_secret_value(),'code_verifier':verifier,
                                     'redirect_uri':REDIRECT,'grant_type':'authorization_code'})
             if not result.get('refresh_token'):
                 raise HTTPException(409,'Google did not grant offline access. Connect again.')
-            save(path,dict(client=client,refresh=result['refresh_token']))
+            if book:
+                try:
+                    check=httpx.get(BASE+'/'+book,params={'fields':'spreadsheetId'},
+                                    headers={'Authorization':'Bearer '+result['access_token']},timeout=20)
+                    if check.status_code!=200 or check.json().get('spreadsheetId')!=book:
+                        raise ValueError()
+                except (httpx.HTTPError,KeyError,ValueError):
+                    raise HTTPException(409,'Could not verify the existing workbook. Retry with the original Google account.') from None
+            saved['refresh']=result['refresh_token']
+            saved.pop('digest',None)
+            save(path,saved)
+            (ROOT/'.local'/'alerts'/path.stem/'cloud.state').unlink(missing_ok=True)
             return {'connected':True}
 
     @api.post('/sheets/disconnect')
@@ -197,6 +232,9 @@ def register(api,private):
         with LOCK:
             PENDING.pop(path,None)
             path.unlink(missing_ok=True)
+            path.with_suffix('.intake-tab').unlink(missing_ok=True)
+            for name in ('cloud.cache','cloud.state','cloud-inbox.json','intake.cache','intake.state'):
+                (ROOT/'.local'/'alerts'/path.stem/name).unlink(missing_ok=True)
         return {'connected':False}
 
     @api.post('/sheets/sync')

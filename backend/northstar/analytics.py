@@ -173,7 +173,16 @@ def apify_table(profile_key):
     items=lead_index(BASE/profile_key).values()
     keys=('source','kind','title','company','location','url','posted','captured')
     rows=[['Source','Type','Title / excerpt','Company','Location','Link','Posted','Captured']]
-    for lead in sorted(items,key=lambda r:r.get('captured') or r.get('posted') or '',reverse=True):
+    # Never substitute the listing date for a missing scan timestamp.
+    def instant(value):
+        try:
+            dt=datetime.fromisoformat(value)
+            return (dt if dt.tzinfo else dt.replace(tzinfo=IST)).timestamp()
+        except (ValueError,TypeError,OverflowError,OSError):
+            return float('-inf')
+    def order(lead):
+        return instant(lead.get('captured')),instant(lead.get('posted'))
+    for lead in sorted(items,key=order,reverse=True):
         if lead.get('kind')=='Post':
             lead=dict(lead,title=lead.get('post_text') or lead.get('title'),company=lead.get('employer') or '')
         rows.append([lead.get(key) or '' for key in keys])
@@ -228,9 +237,14 @@ def report(request,private,compact=False):
     tables['Discovery']=[['Employer feed','All jobs','Listed','Listed within 72h of publication','Listed with score >=80']]+[
         [key,v['total'],v['active'],v['fresh'],v['high']] for key,v in sorted(counts.items())]
     tables['Alerts']=[['Alert source','Distinct alert links']]+[list(x) for x in Counter(r['source'] for r in alerts).most_common()]
+    from backend.northstar.gmail_intake import report_table
+    if (ALERTS/pid.hex/'intake.cache').exists():
+        tables['Gmail Scores']=report_table(ALERTS/pid.hex,profile)
     tables['Activity']=activity_table(events,pid.hex)
     from backend.northstar.schedule import schedule_table
     tables['Schedule']=schedule_table(pid.hex)
+    from backend.northstar.schedule import run_table
+    tables['Run history']=run_table(pid.hex)
     tables['APIFY']=apify_table(pid.hex)
     tables.update(raw_tables(cache,profile,alerts,leads,now))
     return dict(profile_key=pid.hex,tables=tables,as_of=stamp(now),skipped=skipped)

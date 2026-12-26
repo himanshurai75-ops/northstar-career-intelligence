@@ -14,10 +14,21 @@ async def lifespan(app):
     stop=Event()
     thread=Thread(target=monitor,args=(stop,),daemon=True)
     thread.start()
+    from backend.northstar import careerflow
+    sync_thread=Thread(target=careerflow.monitor,args=(stop,),daemon=True)
+    sync_thread.start()
+    from backend.northstar import cloud_inbox
+    cloud_thread=Thread(target=cloud_inbox.monitor,args=(stop,),daemon=True)
+    cloud_thread.start()
+    Thread(target=cloud_inbox.monitor_intake,args=(stop,),daemon=True).start()
+    from backend.northstar import discovery_sync
+    Thread(target=discovery_sync.monitor,args=(stop,),daemon=True).start()
     try:
         yield
     finally:
         stop.set()
+        careerflow.WAKE.set()
+        sync_thread.join(timeout=3)
 
 
 app = FastAPI(lifespan=lifespan,title="Northstar Career Intelligence", version="1.0")
@@ -25,7 +36,7 @@ app = FastAPI(lifespan=lifespan,title="Northstar Career Intelligence", version="
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": "1.0", "application_folders": True, "shared_resume_folder": True, "apify_search": True}
+    return {"status": "ok", "version": "1.0", "application_folders": True, "shared_resume_folder": True, "apify_search": True, "sheets_renew": True}
 
 
 @app.get("/ready")

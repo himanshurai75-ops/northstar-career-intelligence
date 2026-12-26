@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('fs')
+const source=fs.readFileSync('backend/northstar/api/account.js','utf8')
+const request=Function(source.slice(source.indexOf('function careerflowFields('),source.indexOf('function careerflowButton('))+';return careerflowRequest')()
+const row={title:'Operations',url:'https://example.org/jobs/1',company:'Example',contact:'Recruiter',email:'contact@example.org',notes:'private',resume:'private',jd:'Description',message:'Draft',noDM:true}
+const job=request(row,false),outreach=request(row,true)
+assert.match(job,/Description/)
+assert.match(job,/save it once/)
+assert.doesNotMatch(job,/private|contact@example|Draft/)
+assert.match(outreach,/No direct messages/)
+assert.match(outreach,/contact@example/)
+assert.doesNotMatch(outreach,/private|Description/)
+console.log('Careerflow request checks passed')

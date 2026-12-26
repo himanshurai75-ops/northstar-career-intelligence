@@ -21,6 +21,14 @@ async function run(items,manual=[]){
  return all(el('nsFocus')).filter(x=>x.tag==='article')
 }
 ;(async()=>{
+ for(const text of [
+   'Meet Joe, Senior Recruiter at Care Operations. Leadership hiring. Join our team.',
+   'Now hiring Healthcare Services Manager. Healthcare operations. Evaluating AI responses.',
+   'Urgent hiring Hospital Admin & Operations Manager. Experience: 2\u20133 Years',
+   'Hiring AVP US Healthcare Staffing. Lead our recruitment operations in Noida.'
+ ])assert.equal((await run([{...post,post_text:text}])).length,0,text)
+ for(const posted of ['',new Date(Date.now()-73*3600000).toISOString()])assert.equal((await run([{...post,posted}])).length,0)
+ assert.equal((await run([{...post,post_text:'Hiring Director of Customer Experience for a hospital in Mumbai. Experience: 10-15 years.'}])).length,1)
  const c=await run([post,{...post,author_name:'Ravi',post_text:'We are hiring a Head of Operations in healthcare in Mumbai. No DMs. Email hr@example.org',url:post.url.replace('1234','8765')}],[{...post,id:'abc',evidence:post.post_text},{...post,url:post.url.replace('1234','4321'),stage:'Contacted'}])
  assert.equal(c.length,2)
  const a=c.find(x=>find(x,'Anita Rao')),b=c.find(x=>find(x,'Ravi'))

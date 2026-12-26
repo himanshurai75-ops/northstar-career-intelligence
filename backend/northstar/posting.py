@@ -68,7 +68,7 @@ def lookup(url, folder):
         board, ref, direct = link(url)
     except ValueError:
         return ''
-    if board not in ('LinkedIn Jobs','Indeed','Naukri','iimjobs'):
+    if board not in ('LinkedIn Jobs','Indeed','Naukri','iimjobs','Glassdoor'):
         return ''
     if folder:
         for row in read_alerts(folder,{})[0]:

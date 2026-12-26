@@ -1,16 +1,31 @@
 'use strict'
 function postMethods(t){
-  const email=t.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0]||''
+  t=String(t||'').replace(/\u2019/g,"'")
+  const addresses=[...new Set(t.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi)||[])]
+  const subject=t.match(/\bsubject(?: line)?\s*[:=-]?\s*["\u201c]([^"\u201d\n]{1,130})["\u201d]/i)?.[1]||t.match(/\bsubject(?: line)?\s*(?:is\s+|should be\s+|[:=-]\s*)["\u201c]?([^\n"\u201d]{1,130})/i)?.[1]?.trim()||''
   const phone=t.match(/(?:whats\s*app|wa\b)[^\d+]{0,35}(\+?\d[\d -]{8,15}\d)/i)?.[1]||''
   const links=Array.from(t.matchAll(/https:\/\/[^\s<>"']+/gi),m=>m[0].replace(/[.,;:!)]+$/,'')).filter(postLink)
-  const noDM=/\b(?:no (?:direct |private )?messages?|don['’]t (?:dm|message)|(?:email|apply online|portal|applications? via link) only|no inbox|dms? (?:will not be|not) (?:read|entertained|accepted))\b/i.test(t)||/\b(no dms?|do not (?:dm|message)|don't (?:dm|message)|avoid dms?|please refrain from (?:messaging|sending))/i.test(t)
+  const form=/\b(?:google forms?|application form|fill (?:in |out )?(?:the |this |a )?form|via (?:the )?form|form only|forms\.gle|docs\.google\.com\/forms|forms\.office\.com|typeform\.com)\b/i.test(t)
+  const onlyForm=/\b(?:only (?:via|through|using) (?:the |this )?(?:google )?(?:form|link|website)|apply (?:via|through) (?:this |the )?form only)\b/i.test(t)||/\b(?:form|link|portal|online|website)\s+only\b|\bonly (?:apply |applications? )?(?:via|through|using|on) (?:the |this )?(?:google )?(?:form|link|portal|website)|\bapply only online\b/i.test(t)
+  const onlyMail=/\b(?:only apply (?:by|via) e-?mail|e-?mail applications only)\b/i.test(t)||/\be-?mail only\b|\bonly (?:via |by )?e-?mail\b/i.test(t)
+  const onlyDM=/\bdms? only\b|\bonly (?:via )?dms?\b/i.test(t)
+  const noMail=onlyForm||onlyDM||/\b(?:no (?:direct )?e-?mails?|do not (?:send )?e-?mail|don't (?:send )?e-?mail|e-?mails? (?:will not be|not) accepted)\b/i.test(t)
+  const email=!noMail&&addresses.length===1?addresses[0]:''
+  const noDM=/\b(?:no (?:personal |direct |private )?dms?|do not (?:send |drop )?(?:me )?(?:a )?(?:direct )?messages?|dms? (?:won't|will not) be (?:answered|considered|responded to)|please avoid messaging)\b/i.test(t)||onlyForm||onlyMail||/\b(?:no (?:linkedin )?dms?|do not send (?:me )?(?:a )?dm|don\'t send (?:me )?(?:a )?dm|dms? (?:will be ignored|are closed)|refrain from dming)\b/i.test(t)||/\b(?:no (?:direct |private )?messages?|don['’]t (?:dm|message)|(?:email|apply online|portal|applications? via link) only|no inbox|dms? (?:will not be|not) (?:read|entertained|accepted))\b/i.test(t)||/\b(no dms?|do not (?:dm|message)|don't (?:dm|message)|avoid dms?|please refrain from (?:messaging|sending))/i.test(t)
   const options=[]
-  if(email||/\be-?mail (?:your|us|me|to)/i.test(t))options.push('Email')
-  if(/whats\s*app|wa\.me\//i.test(t))options.push('WhatsApp')
-  if(!noDM&&/\b(dm|inbox|message me|direct message|reach out to me)\b/i.test(t))options.push('LinkedIn DM')
-  if(/\bcomment\b/i.test(t))options.push('Comment')
-  if(/apply (?:here|online|via|through|using|at|on)|fill (?:out )?(?:the |this )?form|application link|forms\.gle|docs\.google\.com\/forms/i.test(t))options.unshift('Application link')
-  return {options,email,phone,links,noDM,label:options.join(' · ')||'Check original for instructions'}
+  if(!onlyMail&&!onlyDM&&(form||onlyForm||/\bapply (?:here|online|via (?:the |this )?(?:link|portal|website)|through (?:the |this )?(?:link|portal|website)|using (?:the )?link|at https|on (?:our|the) website|now\s*[:\-]?\s*https)|application link|apply\s*[:\-]\s*https/i.test(t)))options.push(form?'Form':'Application link')
+  if(!noMail&&(addresses.length||onlyMail||/\be-?mail (?:your|us|me|to)|via e-?mail/i.test(t)))options.push('Email')
+  if(!noDM&&(onlyDM||/\b(dm|inbox|message me|direct message|reach out to me)\b/i.test(t)))options.push('LinkedIn DM')
+  if(!onlyMail&&!onlyDM&&!onlyForm){
+    if(/whats\s*app|wa\.me\//i.test(t))options.push('WhatsApp')
+    if(/\bcomment\b/i.test(t)&&!/\b(?:no comments?|do not comment|don't comment|in the comments?)\b/i.test(t))options.push('Comment')
+  }
+  const warnings=[]
+  if(options.includes('Email')&&!email)warnings.push(addresses.length?'Multiple addresses. Confirm the correct recipient.':'Check the original for the email address.')
+  if(options.some(k=>['Form','Application link'].includes(k))&&links.length!==1)warnings.push('Verify the application link on the original post.')
+  if(!options.length)warnings.push('No clear method. Verify the original before choosing a channel.')
+  return {options,email,phone,links,noDM,subject,warnings,label:options.join(' / ')||'Check original for instructions'}
+
 }
 function postLink(v){
   try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}
@@ -22,6 +37,13 @@ function postReview(t,p){
   if(/\b(hello recruiters|open to .{0,45}opportunities|seeking new opportunities|job search advice|job search tips|looking for new opportunities)\b/i.test(t.slice(0,240)))reason='Personal career update'
   if(/\b(payroll|sap apo|graduate engineer|counsellor|accounting specialist|radiologist|doctors for medical audit)\b/i.test(t.slice(0,140)))reason='Outside target function or industry'
   if(!reason&&!['Hiring post','Referral'].includes(kind))reason='No explicit vacancy'
+  if(!reason){
+    const opening=signalText(t).split(/\b(?:about the role|reports? to|reporting to|responsibilities|about the company|about us|qualifications)\b/)[0].slice(0,300)
+    const discipline='(?:operations?|ops|customer success|customer experience|cx|patient experience|customer support|service delivery|workforce management|operational excellence|process excellence|business transformation|strategy and transformation|hospital administration|telehealth|telemedicine|virtual care|clinical services|clinic management|healthcare services)'
+    const level='(?:manager|head|director|lead|vp|avp|vice president|gm|chief)'
+    const adjacent=new RegExp('\\b(?:'+level+'(?: \\w+){0,4} '+discipline+'|'+discipline+'(?: \\w+){0,3} '+level+'|coo|chief of staff|chief operating officer|(?:business|cluster|city|unit|regional|centre|center|clinic) head)\\b')
+    if(!adjacent.test(opening))reason='No clear operations or CX leadership title in the opening'
+  }
   return reason||''
 }
 function postTheme(t){
@@ -51,17 +73,21 @@ function postPlan(x,context,name){
   const focus=postTheme([x.finding,x.role,x.text,...jobs.slice(0,3).map(j=>j[1])].join(' '))
   const [topic,question,diagnose,pilot,kpi,pattern]=focus
   const proof=context.proof.find(s=>pattern.test(s))||context.proof[0]||''
-  const role=x.role||'the advertised role',at=x.company?' at '+x.company:''
+  const role=x.role||suggestedPostRole(x.text)||x.text.match(/\b(?:head|director|senior manager|manager|lead|vp)\s+(?:of\s+)?(?:healthcare |clinical |hospital |clinic |telehealth |business )?(?:operations|customer experience|service delivery|patient experience)\b/i)?.[0]||'the advertised role',at=x.company?' at '+x.company:''
   const hi='Hi '+(x.author.trim().split(/\s/)[0]||'there')+','
-  const caseText=proof?'\n\nA relevant result from my work\n'+proof:''
-  const intro='I saw your post about '+role+at+'. I’d start by looking at one question. '+question
-  const dm=hi+'\n\n'+intro+'\n\nI can help your team '+diagnose+'.'+caseText+'\n\nWould a short discussion about a 90-day pilot be useful?\n\n'+name
+  const method=postMethods(x.text)
+  const intro='I\u2019m interested in '+role+at+'.'
+  const evidence=proof?'\n\n'+proof:''
+  const fit='I would bring that experience to '+topic.toLowerCase()+', with a focus on '+kpi+'.'
+  const statement=intro+evidence+'\n\n'+(proof?fit:'My initial focus would be '+kpi+'.')
   const drafts={
-    Email:'Subject: '+role+' | '+topic+' | '+name+'\n\n'+hi+'\n\n'+intro+'\n\nI would first '+diagnose+'. With that baseline, I would '+pilot+'.'+caseText+'\n\nWould you be open to discussing whether this fits your current priorities?\n\nRegards,\n'+name,
-    'LinkedIn DM':dm,
-    WhatsApp:hi+' I’m '+name+'. I saw your post about '+role+at+'. I can help your team '+diagnose+'. May I share a short proposal?',
-    Comment:'Interested in '+role+at+'. I’d be glad to discuss how to '+pilot+'.',
-    Connection:(hi+' I came across your post about '+role+at+'. I’d like to connect and exchange ideas on '+topic.toLowerCase()+'.').slice(0,200)
+    Email:'Subject: '+(method.subject||role+' | '+name)+'\n\n'+hi+'\n\n'+statement+'\n\nCould we discuss what you would like the new hire to achieve in the first few months?\n\nRegards,\n'+name,
+    'LinkedIn DM':hi+'\n\n'+intro+evidence+'\n\nWould you be open to a short conversation about the role?\n\n'+name,
+    Form:statement,
+    'Application link':statement,
+    WhatsApp:hi+' I\u2019m '+name+'. '+intro+' May I share my CV?',
+    Comment:'Interested in '+role+at+'. I\u2019d be glad to discuss the role.',
+    Connection:(hi+' I saw your post about '+role+at+'. I\u2019d like to connect.').slice(0,200)
   }
   const clip=(v,n)=>{v=v.replace(/\s+/g,' ').trim();return v.length>n?v.slice(0,n-1).replace(/\s+\S*$/,'')+'…':v}
   const setup=x.company||'Company to confirm'
@@ -82,6 +108,25 @@ function postPlan(x,context,name){
 function suggestedPostRole(text){
   const match=text.match(/^\s*(?:\p{Extended_Pictographic}\s*)?(?:we(?:['’]re| are) )?hiring\s*[|:–-]\s*([^|\n]{4,200}?)\s*(?=\p{Extended_Pictographic}|\n|\||\bExperience\s*:)/iu)
   return match?.[1].trim()||''
+}
+function postSearch(q='hiring "healthcare operations"',period='past-24h'){
+  return 'https://www.linkedin.com/search/results/content/?sortBy=%22date_posted%22&datePosted='+encodeURIComponent(JSON.stringify([period]))+'&keywords='+encodeURIComponent(q)
+}
+function postSearchLinks(parent){
+  for(const [label,q] of [['Hospital operations','hiring "hospital operations"'],['Telehealth','hiring telehealth head'],['Patient experience','hiring "patient experience"'],['Healthtech CX','hiring "customer experience" healthtech']]){
+    parent.append(external(label,postSearch(q,'past-week')),' ')
+  }
+}
+function tentativePost(x){
+  const t=signalText(x.text)
+  return x.reason==='No clear target leadership role'&&
+    /\b(?:recruitment drive|multiple openings|hiring for multiple|hiring drive|multiple positions)\b/.test(t)&&
+    /\b(?:hospital operations|clinical operations|patient experience|telehealth operations|clinic operations)\b/.test(t)&&
+    !/\b(?:freshers only|internship|entry level only|trainees only|no longer hiring)\b/.test(t)
+}
+function routeNotes(m){
+  return [...m.warnings,m.options.includes('Form')||m.options.includes('Application link')?'Use the draft for a fit or motivation question. Check the actual fields and word limit.':'',
+    m.options.includes('Email')?'Verify the recipient, subject and any requested attachments.':''].filter(Boolean).join(' ')
 }
 window.postBoard=(()=>{
   const body=el('liBody'),status=el('liStatus'),filters=el('liFilters')
@@ -115,9 +160,10 @@ window.postBoard=(()=>{
         if(/healthcare|healthtech|hospital|clinic|telehealth|patient|wellness|diagnostic/i.test(x.text))points.push(['Healthcare',20])
         if(/india|bengaluru|delhi|lucknow|hyderabad|mumbai|pune|gurugram|noida/i.test(x.text))points.push(['Location',10])
         if(method.options.length)points.push(['Application route',10])
-        if(Date.parse(x.posted)<=Date.now()&&Date.now()-Date.parse(x.posted)<=72*3600000)points.push(['Within 72 hours',10])
+        const recent=Date.parse(x.posted)<=Date.now()&&Date.now()-Date.parse(x.posted)<=72*3600000
+        if(recent)points.push(['Within 72 hours',10])
         const score=reason?0:points.reduce((n,p)=>n+p[1],0)
-        return {...x,app,method,reason,score,points,tele:!reason&&!app&&telehealthLeadership(x.text),group:app||x.stage==='Contacted'?'Tracked':reason?'Filtered':'Relevant'}
+        return {...x,app,method,reason,score,points,tele:!reason&&!app&&telehealthLeadership(x.text),group:app||x.stage==='Contacted'?'Tracked':reason?'Filtered':recent?'Relevant':'Older or undated'}
       }).sort((a,b)=>preferenceOrder(a,b)||Number(b.tele)-Number(a.tele)||b.score-a.score||(Date.parse(b.posted)||0)-(Date.parse(a.posted)||0))
   }
   async function readContext(key){
@@ -148,10 +194,15 @@ window.postBoard=(()=>{
       if(ctx.legacy)status.textContent+=' · Compatibility mode. Post edits last until reload or sign-out. Save your résumé and message in Applications.'
       const search=node('input','');search.placeholder='Search posts, companies or authors';search.value=query
       search.oninput=()=>{query=search.value;list()}
-      for(const group of ['Relevant','Tracked','Filtered','All']){
+      for(const group of ['Relevant','Older or undated','Tracked','Filtered','All']){
         const b=action(group+' ('+rows.filter(x=>group==='All'||x.group===group).length+')',()=>{filter=group;list()})
         b.dataset.group=group;filters.append(b)
       }
+      const finder=panel(filters)
+      finder.append(node('h3','Search LinkedIn posts from the last 24 hours'),
+        node('p','Open a search in your browser. Sign in on LinkedIn if prompted. Copy the post link and full text into Add post to review a draft.'),
+        external('Healthcare operations today',postSearch()),node('p','Search the past week'))
+      postSearchLinks(finder)
       filters.append(search);list()
       if(openAfterLoad){const target=openAfterLoad;openAfterLoad=null;edit(target)}
     }catch(e){if(seq===version)error(e.message==='Not Found'?Error('Restart Northstar to activate LinkedIn posts.'):e)}
@@ -168,7 +219,7 @@ window.postBoard=(()=>{
       if(x.app)box.append(action('Open application',()=>openApp(x.app)))
       if(!x.reason&&!x.app)feedbackAction(box,{...x,title:x.role||x.text.slice(0,130),evidence:x.text,source:'LinkedIn Posts'})
     }
-    if(!body.children.length)body.append(node('p','No posts in this view. Check All for other saved posts or add a post above.'))
+    if(!body.children.length)body.append(node('p','No posts in this view. Relevant shows matches from the last 72 hours. Check All for other saved posts.'))
   }
   function edit(x={}){
     const back=()=>load()
@@ -227,6 +278,7 @@ window.postBoard=(()=>{
       if(shift)route.append(node('p','Check eligibility · '+shift[0]))
       if(!d.complete)route.append(node('strong','Preview only. Verify missing instructions and paste the full post before tailoring.'))
       route.append(node('p',[m.label,m.email,m.phone,m.noDM?'Author discourages DMs':''].filter(Boolean).join(' · ')))
+      if(routeNotes(m))route.append(node('p',routeNotes(m)))
       for(const url of m.links)route.append(external(new URL(url).hostname,url))
       const app=knownApp(d)
       if(app)route.append(action('Open existing application · '+app.stage,()=>openApp(app)))
@@ -240,14 +292,18 @@ window.postBoard=(()=>{
       const draft=panel(result),message=node('textarea',''),tabs=node('div','')
       message.rows=10;message.maxLength=7000
       draft.append(node('h2','Outreach drafts'),node('p','Follow the author’s instructions. Review wording and contact details before sending.'),tabs,message)
-      const channels=Object.keys(plan.drafts).filter(k=>!m.noDM||!['Connection','LinkedIn DM'].includes(k))
+      const channels=m.options
+      if(!channels.length){
+        draft.replaceChildren(node('h2','Confirm how to apply'),node('p','Add the hiring instructions from the original post to preview a channel-specific draft.'))
+      }
       function choose(k){
         message.value=plan.drafts[k];message.oninput=()=>plan.drafts[k]=message.value
         for(const b of tabs.children)b.setAttribute('aria-pressed',b.textContent===k)
       }
       for(const k of channels)tabs.append(action(k,()=>choose(k)))
-      choose(m.options.find(k=>channels.includes(k))||channels.find(k=>k==='LinkedIn DM')||channels[0])
-      draft.append(action('Copy draft',async e=>{try{await navigator.clipboard.writeText(message.value);e.target.textContent='Copied'}catch{message.select()}}))
+      if(channels.length)choose(channels[0])
+      if(channels.length)draft.append(action('Copy draft',async e=>{try{await navigator.clipboard.writeText(message.value);e.target.textContent='Copied'}catch{message.select()}}))
+      if(channels.length)draft.append(careerflowButton(()=>({...d,email:m.email,noDM:m.noDM,message:message.value}),true))
       if(!app&&appReady){
         const start=async tailor=>{
           if(!ready(d))return
@@ -324,13 +380,18 @@ window.postBoard=(()=>{
     const info={proof:[],sources:[],notes:{},...context}
     const posts=collect({items:data[3].items||[]},{items:data[2].items||[]},info,data[1].items||[])
     const fresh=x=>Date.parse(x.posted)<=Date.now()&&Date.now()-Date.parse(x.posted)<=72*3600000
-    const candidates=posts.filter(x=>x.group==='Relevant'&&inScope({...x,title:x.role||x.text,evidence:x.text})).sort((a,b)=>Number(fresh(b))-Number(fresh(a))||preferenceOrder(a,b))
+    const candidates=posts.filter(x=>fresh(x)&&x.group==='Relevant'&&inScope({...x,title:x.role||x.text,evidence:x.text})).sort((a,b)=>Number(fresh(b))-Number(fresh(a))||preferenceOrder(a,b))
+    const recent=posts.filter(fresh)
+    const checked=x=>x.group!=='Tracked'&&!suppressed({...x,title:x.role||x.text,evidence:x.text})&&x.stage!=='Archived'
+    const possible=recent.filter(x=>checked(x)&&tentativePost(x))
+    const backup=posts.filter(x=>x.group==='Older or undated'&&checked(x)&&
+      (!Number.isFinite(Date.parse(x.posted))||(Date.parse(x.posted)<Date.now()&&Date.now()-Date.parse(x.posted)<=7*86400000))&&
+      inScope({...x,title:x.role||x.text,evidence:x.text}))
     const remaining=node('p','')
-    function recount(){remaining.textContent=candidates.filter(fresh).length+' within 72 hours  ·  '+candidates.length+' to review  ·  '+posts.length+' unique posts before screening'}
+    function recount(){remaining.textContent=posts.length+' saved posts / '+recent.length+' published in the last 72 hours / '+candidates.length+' matching your filters'}
     recount()
     const primary=node('div','');primary.className='nsPrimary'
-    const q='("we are hiring" OR "hiring for" OR "join my team") AND ("operations" OR "customer experience") AND (healthcare OR telehealth OR wellness) AND India'
-    const search='https://www.linkedin.com/search/results/content/?sortBy=%22date_posted%22&datePosted=%5B%22past-24h%22%5D&keywords='+encodeURIComponent(q)
+    const search=postSearch()
     primary.append(node('small','01   /   AUTHOR OUTREACH'),node('h2','LinkedIn hiring posts'),
       remaining,
       external('Search LinkedIn · 24h',search),action('All posts & filters',()=>visit('linkedin')),action('Add post',()=>jump({})))
@@ -342,7 +403,39 @@ window.postBoard=(()=>{
       groups.forEach((url,i)=>links.append(external('Group post '+(i+1),url)))
       primary.append(links)
     }
-    if(!candidates.length)primary.append(node('p','No new posts passed hiring and role checks. Search LinkedIn or review filtered posts.'))
+    const scan=(data[4]?.tables?.Schedule||[]).find(r=>r[0]==='LinkedIn posts')
+    if(scan)primary.append(node('p',[scan[8],scan[3]&&scan[3]+' IST',scan[4],typeof scan[5]==='number'?scan[5]+' posts returned before screening':''].filter(Boolean).join(' / ')))
+    if(!candidates.length)primary.append(node('strong','No confirmed leadership match in the last 72 hours.'))
+    const breakdown=node('details',''),counts=new Map()
+    for(const x of recent){
+      if(candidates.includes(x))continue
+      const why=x.group==='Tracked'?'Already tracked':possible.includes(x)?'Seniority unclear on a hiring drive':x.reason||'Outside selected filters'
+      counts.set(why,(counts.get(why)||0)+1)
+    }
+    breakdown.append(node('summary','Why posts were excluded'))
+    for(const [why,n] of [...counts].sort((a,b)=>b[1]-a[1]))breakdown.append(node('p',n+' / '+why))
+    breakdown.append(node('p',(posts.length-recent.length)+' older or without a usable date.'))
+    primary.append(breakdown)
+    function suggestions(list,label){
+      if(!list.length)return
+      const area=node('details','')
+      area.open=!candidates.length
+      area.append(node('summary',label+' ('+list.length+')'))
+      for(const x of list.slice(0,6)){
+        const entry=panel(area)
+        entry.append(node('strong',x.role||x.text.split('\n').find(t=>t.trim())?.slice(0,120)||'Review post'),
+          node('p',Number.isFinite(Date.parse(x.posted))?stamp(x.posted):'Publication date unknown'),
+          node('p',tentativePost(x)?'Hospital or care operations mentioned. Check the level and location with the recruiter.':'Check whether this vacancy is still accepting applications.'),
+          external('Original post',x.url),action('Review post',()=>jump(x)))
+      }
+      primary.append(area)
+    }
+    suggestions(possible,'Hiring drives / level unconfirmed')
+    suggestions(backup,'Older or undated leads to verify')
+    if(!candidates.length){
+      primary.append(node('p','Search LinkedIn directly / past week'))
+      postSearchLinks(primary)
+    }
     function jump(x){
       visit('linkedin')
       if(!el('linkedin').hidden)openAfterLoad=x
@@ -361,17 +454,13 @@ window.postBoard=(()=>{
           node('p',[m.noDM&&'No direct messages',m.label,m.email,m.phone].filter(Boolean).join(' · ')),external('Original post',x.url))
         if(postLink(x.author_url)&&/^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^/?#]+/i.test(x.author_url))box.append(external('Author profile',x.author_url))
         else if(author)box.append(external('Find author on LinkedIn','https://www.linkedin.com/search/results/people/?keywords='+encodeURIComponent([author,x.company].filter(Boolean).join(' '))))
-        if(m.options.includes('Application link'))for(const link of m.links.slice(0,2))box.append(external('Check '+new URL(link).hostname,link))
+        if(m.options.includes('Form')||m.options.includes('Application link'))for(const link of m.links.slice(0,2))box.append(external('Check '+new URL(link).hostname,link))
         box.append(action('Review & tailor',()=>jump(x)))
-        const channels=m.options.filter(k=>k!=='Application link')
-        if(!m.noDM&&!m.options.length)channels.push('LinkedIn DM','Connection')
-        if(!m.noDM&&channels.includes('LinkedIn DM')&&!channels.includes('Connection'))channels.push('Connection')
+        const channels=m.options
+        if(routeNotes(m))box.append(node('p',routeNotes(m)))
         if(channels.length){
           const details=node('details',''),area=node('textarea',''),buttons=node('div','')
           const plan=postPlan({...x,role},info,currentProfile.name)
-          const title=role||x.text.match(/\b(?:head|director|senior manager|manager|lead|vp)\s+(?:of\s+)?(?:healthcare |clinical |hospital |clinic |telehealth |business )?(?:operations|customer experience|service delivery|patient experience)\b/i)?.[0]||'the opening you shared'
-          const hi=x.author?'Hi '+x.author.split(/\s+/)[0]+',':'Hello,'
-          plan.drafts['LinkedIn DM']=hi+'\n\nI’m interested in '+title+(x.company?' at '+x.company:'')+'. '+(plan.proof?plan.proof+'\n\n':'')+'Would you be open to a brief conversation about what you’d like this person to achieve in the first few months?\n\n'+currentProfile.name
           area.rows=6;area.setAttribute('aria-label','Editable outreach draft')
           function choose(k){
             area.value=plan.drafts[k];area.oninput=()=>plan.drafts[k]=area.value
@@ -382,7 +471,7 @@ window.postBoard=(()=>{
           const msg=node('span','')
           details.append(node('summary','Draft outreach · '+channels[0]),node('p','Verify the author and instructions on the original. Copy edits before leaving this page.'),buttons,area,
             action('Copy draft',async()=>{try{await navigator.clipboard.writeText(area.value);msg.textContent='Copied. Nothing sent.'}catch{area.select();msg.textContent='Press Ctrl+C to copy.'}}),msg)
-          box.append(details)
+          box.append(details,careerflowButton(()=>({...x,role,email:m.email,noDM:m.noDM,message:area.value}),true))
         }
         if(appReady&&data[2].items&&x.text.trim().length>=3)box.append(action('Mark contacted',async e=>{
           if(!isCurrent()||!confirm('Have you already contacted this author? This only updates Hiring signals.'))return

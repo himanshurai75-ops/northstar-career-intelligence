@@ -13,6 +13,9 @@ const role=jobs[0]
 data.opportunities={jobs}
 data.alerts={items:[role,{title:'Hospital Operations Manager',url:'https://www.naukri.com/job-1234567'}, {...role,title:'Real estate manager',url:'https://example.org/x'},{...role,title:'Hospital Software Engineering Manager',url:'https://example.org/y'}]}
 data['analytics/summary']={tables:{Source:[['Source','Applied'],['Indeed',1]],Schedule:[[],['Indeed','Weekly','','','Upcoming','','Friday']],Activity:[['Time']]}}
+role.first_seen=new Date().toISOString()
+data.alerts.items[0].received=role.first_seen
+data.alerts.items.push({url:'https://www.linkedin.com/posts/example-activity-1234567890123456789',kind:'Post',received:role.first_seen,title:'Software Engineering Manager'})
 const app={id:1,stage:'Applied',title:'Test',url:'https://indeed.com/viewjob?jk=123'}
 const script=[
  cut('const sectors=', 'function selected('),cut('function leadershipMatch','function rememberScope'),
@@ -20,12 +23,23 @@ const script=[
  cut('function listingKey','function explain('),cut('const hasApplied=', 'const knownApp='),
  'const picks=()=>Object.keys(sectors),feedback=[],dismissKeys=new Set(),currentProfile={roles:["Head of Operations"],functions:["Operations"],skills:["patient support"],locations:["Mumbai"],years:26,leadership:17},profile_key="abc",appReady=true,records=[app],closedStage="Closed";',
  'const syncApps=async()=>{},request=async p=>{calls.push(p);return {profile_key,...data[p]}},controls=()=>{},external=node;',
- cut('function action(', 'function canClose('),src.slice(src.indexOf('function deskSource(')),
+ cut('function action(', 'function canClose('),src.slice(src.indexOf('function deskSource(')).replace('return {load,clear,resetVerification}','return {load,clear,showDiscovery}'),
  ';return {desk,deskQueue,readiness}'
 ].join('\n')
 const {desk,deskQueue,readiness}=Function('el','node','data','app','calls',script)(el,element,data,app,calls)
 ;(async()=>{
+ desk.showDiscovery([{jobs:[
+   {url:'https://example.org/1',first_seen:'2026-12-20T18:29:59Z'},
+   {url:'https://example.org/2',first_seen:'2026-12-20T18:30:00Z'},
+   {url:'https://example.org/1?utm_source=repeat',first_seen:'2026-12-21T00:00:00Z'},
+   {url:'https://example.org/3',published:'2026-12-21T00:00:00Z'}
+ ]},{},{},{}],[],Date.parse('2026-12-21T01:00:00Z'))
+ assert.deepEqual(el('nsSnapshot').children[0].children.map(c=>c.children[2].children[0].children[1].text),[1,1,1])
  await desk.load()
+ const cards=el('nsSnapshot').children[0].children
+ assert.equal(cards.length,3)
+ assert.deepEqual(cards.map(c=>c.children[2].children.map(row=>row.children[1].text)),[[2,1,0,0,1,'1 / 1'],[0,0,0,0,0,'—'],[2,1,0,0,1,'1 / 1']])
+ data.alerts.items.pop()
  const buttons=el('nsStats').children
  assert.deepEqual(buttons.map(b=>b.children[0].text),[2,1,0,1,0,0,0,0])
  assert.equal(el('nsRows').children.length,2)
@@ -86,7 +100,11 @@ const {desk,deskQueue,readiness}=Function('el','node','data','app','calls',scrip
  await checkPilot({},0)
  console.log('Copilot threshold, missing data, closed, external, location and applied checks passed')
  delete global.localStorage
- desk.clear();assert.equal(el('nsRows').children.length,0)
+ delete data['analytics/summary']
+ await desk.load()
+ assert.equal(el('nsSnapshot').children[0].children.length,3)
+ assert.match(el('nsSnapshot').children[1].text,/Each link/)
+ desk.clear();assert.equal(el('nsSnapshot').children.length,0);assert.equal(el('nsRows').children.length,0)
  console.log('Command centre controls, filters, deduplication, exclusions and logout passed')
 })()
 
