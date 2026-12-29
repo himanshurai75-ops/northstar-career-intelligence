@@ -20,7 +20,9 @@ from backend.northstar.feedback import Target
 from backend.northstar.sheets import protect
 
 BASE=ds.ROOT/'.local'/'apify'
-CAP=Decimal('4')
+FREE_LIMIT=Decimal('5')
+BUFFER=Decimal('1')
+CAP=FREE_LIMIT-BUFFER
 LOCK=Lock()
 SECTOR=re.compile(r'\b(health ?care|health ?tech|tele[ -]?health|tele[ -]?medicine|virtual care|doctor onboarding|consultation delivery|hospitals?|clinics?|diagnostics?|wellness|patient|digital health|medical)\b',re.I)
 EXCLUDE=re.compile(r'\b(real estate|pharma\w*|clinical trials?|drug development|engineer(?:ing)?|job seeker|open to work|happy to (?:share|announce)|no longer accepting|position filled|job expired)\b',re.I)
@@ -64,7 +66,7 @@ def client(token):
 def account(c,now):
     user=c.get('users/me').raise_for_status().json()['data']
     p=user['plan']
-    if p['tier']!='FREE' or p['monthlyBasePriceUsd']!=0 or not p['isEnabled']:
+    if p['tier']!='FREE' or p['monthlyBasePriceUsd']!=0 or p['isEnabled'] is not True:
         raise ValueError('Free plan required')
     data=c.get('users/me/limits').raise_for_status().json()['data']
     cycle=data['monthlyUsageCycle']
@@ -76,7 +78,11 @@ def account(c,now):
     limit=Decimal(str(data['limits']['maxMonthlyUsageUsd']))
     if not credits.is_finite() or not limit.is_finite():
         raise ValueError('Missing limits')
-    ceiling=min(CAP,credits-1,limit)
+    # Refuse a platform ceiling that would permit overages. This also protects
+    # usage-based Actors whose compute charge is not bounded by maxTotalChargeUsd.
+    if limit > min(FREE_LIMIT,credits):
+        raise ValueError('Account limit exceeds free allowance')
+    ceiling=min(CAP,credits-BUFFER,limit)
     if not used.is_finite() or used<0 or ceiling<=0:
         raise ValueError('Invalid free allowance')
     return dict(owner=hashlib.sha256(user['id'].encode()).hexdigest(),cycle=start.isoformat(),
@@ -405,7 +411,7 @@ def tick(folder):
                 if 500<=code<600:
                     delay=600
             elif isinstance(exc,ValueError) and str(exc) in (
-                    'Free plan required','Invalid billing cycle','Missing limits','Invalid free allowance'):
+                    'Free plan required','Invalid billing cycle','Missing limits','Invalid free allowance','Account limit exceeds free allowance'):
                 reason=str(exc)
             retry=datetime.fromtimestamp(ts+delay,IST).strftime('%d %b %H:%M IST')
             status.update(next=ts+delay,message=f'Paused. {reason}. Next check {retry}.')
