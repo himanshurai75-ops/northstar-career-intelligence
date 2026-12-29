@@ -5,7 +5,7 @@ from uuid import uuid4, UUID
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import Field, AwareDatetime
+from pydantic import Field, AwareDatetime, field_validator
 from backend.northstar.account import Strict
 
 
@@ -16,6 +16,17 @@ class Lead(Strict):
     author_name: str = Field(default='',max_length=140)
     published_at: AwareDatetime | None = None
     kind: Literal['Auto','Hiring post','Referral','Expansion','Other signal']='Auto'
+
+
+    @field_validator('published_at',mode='before')
+    @classmethod
+    def parse_published(cls,value):
+        # FastAPI decodes JSON into Python strings before strict validation.
+        if isinstance(value,str):
+            if not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})',value):
+                raise ValueError('Expected a timestamp with timezone')
+            return datetime.fromisoformat(value.replace('Z','+00:00'))
+        return value
 
 
 class Stage(Strict):

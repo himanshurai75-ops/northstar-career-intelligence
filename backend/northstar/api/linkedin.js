@@ -150,11 +150,13 @@ window.postBoard=(()=>{
         const id=listingKey(r.url)
         if(!id.startsWith('post:')||!postLink(r.url))continue
         const prev=byId.get(id)||{}
-        const incoming=r.evidence||r.post_text||r.title||''
+        const rawText=r.evidence||r.post_text||r.title||''
+        const legacyTime=manual.items.includes(r)&&!r.published_at&&rawText.match(/\n\n\[Northstar feed estimate: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\]$/)
+        const incoming=legacyTime?rawText.slice(0,legacyTime.index):rawText
         const text=r.text||((prev.text||'').length>incoming.length?prev.text:incoming)
         const hint=r.captured&&!r.author_name&&typeof r.company==='string'?r.company:''
         byId.set(id,{...prev,...r,id:manual.items.includes(r)?r.id:prev.id,text,hint:hint||prev.hint||'',author:r.author||r.author_name||prev.author||'',company:r.company!==undefined&&r.text!==undefined?r.company:r.employer||prev.company||'',
-          role:r.role??prev.role??'',finding:r.finding||'',citation:r.citation||'',posted:r.published_at||r.posted||prev.posted||'',
+          role:r.role??prev.role??'',finding:r.finding||'',citation:r.citation||'',posted:r.published_at||legacyTime?.[1]||r.posted||prev.posted||'',relative:!!legacyTime||r.relative||prev.relative,
           complete:r.complete??Boolean((r.evidence||r.post_text)&&![349,350,4000,5000,16000].includes(text.length))})
       }
       return [...byId.values()].map(x=>{
@@ -530,14 +532,27 @@ window.postBoard=(()=>{
       const [apps,leads]=await Promise.all([request('applications'),request('leads')])
       if(profile_key!==owner||apps.profile_key!==owner||leads.profile_key!==owner)return done('offline')
       if([...apps.items,...leads.items].some(x=>listingKey(x.url)===listingKey(url)))return done('duplicate')
-      const saved=await request('leads','POST',{profile_key:owner,url,evidence:text,kind:'Hiring post',published_at:posted})
+      const lead={profile_key:owner,url,evidence:text,kind:'Hiring post'}
+      let saved
+      try{saved=await request('leads','POST',{...lead,published_at:posted})}
+      catch(e){
+        // Older strict servers reject JSON timestamp strings. Preserve the estimate on the same lead.
+        if(e.status!==422||e.message!=='Check lead fields and date.'||profile_key!==owner||
+           new Date(posted).toISOString()!==posted)throw e
+        const stamp='\n\n[Northstar feed estimate: '+posted+']'
+        if(text.length+stamp.length>5000)throw e
+        saved=await request('leads','POST',{...lead,evidence:text+stamp})
+      }
       if(!saved?.id)return done('retry')
       done('saved')
       if(owner===profile_key){
         status.textContent='Feed candidate saved for review. Refresh saved posts to see it.'
         if(!el('linkedin').hidden&&filters.querySelector('input')&&!body.querySelector('textarea,form'))void load()
       }
-    }).catch(e=>done(e.status===409?'duplicate':e.status===401?'offline':e.status===422?'invalid':'retry'))
+    }).catch(e=>{
+      if(owner===profile_key)status.textContent='Feed import: '+String(e.message||'Unable to save').slice(0,180)
+      done(e.status===409&&/already saved/i.test(e.message)?'duplicate':e.status===401?'offline':e.status===422?'invalid':'retry')
+    })
   })
   return {load,clear,centre}
 

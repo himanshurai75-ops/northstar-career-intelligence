@@ -13,13 +13,17 @@ const card={getAttribute:()=>null,querySelectorAll:()=>[{href:url+'?tracking=x',
 assert.equal(cardLink(card,{contains:()=>false},false,''),url)
 assert(!cardLink(card,{contains:()=>true},false,url))
 assert.equal(cardLink({...card,getAttribute:()=> 'urn:li:activity:'+id},{},false,''),'https://www.linkedin.com/feed/update/urn:li:activity:'+id+'/')
-let receive,results=[],writes=0,fail=false,exists=false
+let legacy=false,receive,results=[],writes=0,fail=false,exists=false
 const window={addEventListener:(_,cb)=>receive=cb,postMessage:msg=>results.push(msg.result)}
 const origin='http://127.0.0.1:8102'
 const ctx={window,location:{origin},URL,profile_key:'test',currentProfile:{},el:()=>({hidden:true}),status:{},
  suppressed:()=>false,listingKey:u=>u.match(/\d{19}/)[0],
- request:async(path,method)=>{
+ request:async(path,method,payload)=>{
  if(fail)throw Error('Unavailable')
+ if(method==='POST'&&legacy){
+   if(payload.published_at)throw Object.assign(Error('Check lead fields and date.'),{status:422})
+   assert.match(payload.evidence,/\[Northstar feed estimate: .*Z\]$/)
+ }
  if(method==='POST'){writes++;exists=true;return {id:'saved'}}
  return {profile_key:'test',items:exists?[{url}]:[]}
  }}
@@ -45,5 +49,6 @@ const send=async(body,override={})=>{
  assert.equal(writes,1)
  exists=false;assert.equal(await send(floor),'saved')
  assert.equal(writes,2)
+ legacy=true;exists=false;assert.equal(await send(text),'saved');assert.equal(writes,3)
  console.log('Reader and board delivery checks passed')
 })().catch(e=>{console.error(e);process.exitCode=1})
