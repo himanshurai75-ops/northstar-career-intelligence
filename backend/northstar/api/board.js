@@ -27,7 +27,7 @@ window.northstarBoard = (() => {
       hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'})+' IST'
   }
   function go(target){
-    if(target==='activity'&&!preview){open(target);return}
+    if(['activity','signals'].includes(target)&&!preview){open(target);return}
     tab=target
     query=''
     filters={}
@@ -226,12 +226,13 @@ window.northstarBoard = (() => {
     const alert=make('div','jb-warning',warning)
     alert.setAttribute('role','status')
     main.append(alert)
+    if(data.postsUnavailable)main.append(make('p','jb-warning','LinkedIn post sync unavailable. Open Discovery to retry.'))
     if(preview)main.append(make('p','jb-note','Saved results. Shortlisting here changes only this preview. No application or message is sent.'))
     else if(data.local){if(data.missing.length)main.append(make("p","jb-note","Unavailable sources — "+data.missing.join(", ")))}
     else if(!data.as_of || !data.history_checked)main.append(make('p','jb-note',data.status+' \u00b7 Verified feed unavailable.'))
     if(window.nsMenu){
       root.replaceChildren(main)
-      window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['feed','signals','saved','applications','outreach','review'].map(k=>[k,list(k).length])))
+      window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['feed','signals','saved','applications','outreach','review'].filter(k=>k!=='signals'||tab!=='activity').map(k=>[k,list(k).length])))
     }else root.replaceChildren(side,main)
     const c=data.counts
     if(!preview && data.as_of && !data.quality)main.append(make('p','jb-note','Quality check pending. Feed on hold.'))
@@ -293,6 +294,7 @@ window.northstarBoard = (() => {
         outreach:'Closed listings go here for possible follow-up. Nothing is sent automatically.',
         applications:'Latest tracked status per listing, including holds and withdrawals.'}
       main.append(make('p','jb-meta',hints[tab]))
+      if(tab==='signals'&&!preview)main.append(button('LinkedIn posts',()=>visit('linkedin')))
       if(data.local&&tab==='feed')main.append(button('Open review queue',()=>go('review')),button('Browse company jobs',()=>visit('vacancies')))
       const all=list(tab)
       const tools=make('div','jb-actions')
@@ -374,7 +376,7 @@ window.northstarBoard = (() => {
     const feeds=[jobs,alerts,leads,apify].map(x=>x.jobs||x.items||[])
     let listed=0,recent=0,total=0
     for(const x of deskQueue(feeds,apps)){
-      if(x.similar||vacancyClosed(x))continue
+      if(x.similar||vacancyClosed(x)||x.source==='LinkedIn Posts')continue
       const check=assessListing(x)
       total++
       if(check.listed){listed++;if(check.recent)recent++}
@@ -392,7 +394,7 @@ window.northstarBoard = (() => {
     const coverage=(jobs.sources||[]).map(s=>({source:s.company,status:s.error?'Failed':s.checked?'Checked':'Pending',rows:s.count,checked:s.checked}))
     if(!missing.includes('opportunities'))events.unshift({agent:'05',module:'Vacancy Verifier / board check',outcome:'Checked',
       at:new Date().toISOString(),result:total+' screened, '+listed+' listed on a recent employer feed, '+recent+' also published within 72 hours. Application forms unconfirmed.'})
-    return {local:true,profile_key:owner,rows,events,coverage,listed,recent,counts:{'Review queue':rows.filter(x=>x.lane==='review').length,
+    return {local:true,postInputs:{history,alerts,leads,apify},profile_key:owner,rows,events,coverage,listed,recent,counts:{'Review queue':rows.filter(x=>x.lane==='review').length,
       'Tracked records':apps.length},history_checked:true,status:'Local records',missing}
   }
   async function readBoard(){
@@ -407,6 +409,16 @@ window.northstarBoard = (() => {
       fallback.events.push(...snapshot.events||[])
       snapshot=fallback
     }
+    if(window.postBoard?.signals&&snapshot.profile_key===profile_key&&tab!=='activity'){
+      try{
+        const posts=await window.postBoard.signals(profile_key,snapshot.postInputs)
+        const existing=new Set(snapshot.rows.filter(x=>x.lane!=='signals').map(x=>listingKey(x.url)))
+        snapshot.rows=snapshot.rows.filter(x=>x.lane!=='signals'||x.source!=='LinkedIn Posts')
+        for(const x of snapshot.rows)existing.add(listingKey(x.url))
+        for(const x of posts)if(!existing.has(x.identity))snapshot.rows.push(x)
+      }catch{snapshot.postsUnavailable=true}
+    }
+    delete snapshot.postInputs
     if(tab==='activity'&&snapshot.profile_key===profile_key){
       try{
         const cloud=await request('sheets/activity')

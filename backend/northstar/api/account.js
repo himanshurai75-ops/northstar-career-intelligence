@@ -2126,7 +2126,7 @@ window.northstarBoard = (() => {
       hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'})+' IST'
   }
   function go(target){
-    if(target==='activity'&&!preview){open(target);return}
+    if(['activity','signals'].includes(target)&&!preview){open(target);return}
     tab=target
     query=''
     filters={}
@@ -2325,12 +2325,13 @@ window.northstarBoard = (() => {
     const alert=make('div','jb-warning',warning)
     alert.setAttribute('role','status')
     main.append(alert)
+    if(data.postsUnavailable)main.append(make('p','jb-warning','LinkedIn post sync unavailable. Open Discovery to retry.'))
     if(preview)main.append(make('p','jb-note','Saved results. Shortlisting here changes only this preview. No application or message is sent.'))
     else if(data.local){if(data.missing.length)main.append(make("p","jb-note","Unavailable sources — "+data.missing.join(", ")))}
     else if(!data.as_of || !data.history_checked)main.append(make('p','jb-note',data.status+' \u00b7 Verified feed unavailable.'))
     if(window.nsMenu){
       root.replaceChildren(main)
-      window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['feed','signals','saved','applications','outreach','review'].map(k=>[k,list(k).length])))
+      window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['feed','signals','saved','applications','outreach','review'].filter(k=>k!=='signals'||tab!=='activity').map(k=>[k,list(k).length])))
     }else root.replaceChildren(side,main)
     const c=data.counts
     if(!preview && data.as_of && !data.quality)main.append(make('p','jb-note','Quality check pending. Feed on hold.'))
@@ -2392,6 +2393,7 @@ window.northstarBoard = (() => {
         outreach:'Closed listings go here for possible follow-up. Nothing is sent automatically.',
         applications:'Latest tracked status per listing, including holds and withdrawals.'}
       main.append(make('p','jb-meta',hints[tab]))
+      if(tab==='signals'&&!preview)main.append(button('LinkedIn posts',()=>visit('linkedin')))
       if(data.local&&tab==='feed')main.append(button('Open review queue',()=>go('review')),button('Browse company jobs',()=>visit('vacancies')))
       const all=list(tab)
       const tools=make('div','jb-actions')
@@ -2473,7 +2475,7 @@ window.northstarBoard = (() => {
     const feeds=[jobs,alerts,leads,apify].map(x=>x.jobs||x.items||[])
     let listed=0,recent=0,total=0
     for(const x of deskQueue(feeds,apps)){
-      if(x.similar||vacancyClosed(x))continue
+      if(x.similar||vacancyClosed(x)||x.source==='LinkedIn Posts')continue
       const check=assessListing(x)
       total++
       if(check.listed){listed++;if(check.recent)recent++}
@@ -2491,7 +2493,7 @@ window.northstarBoard = (() => {
     const coverage=(jobs.sources||[]).map(s=>({source:s.company,status:s.error?'Failed':s.checked?'Checked':'Pending',rows:s.count,checked:s.checked}))
     if(!missing.includes('opportunities'))events.unshift({agent:'05',module:'Vacancy Verifier / board check',outcome:'Checked',
       at:new Date().toISOString(),result:total+' screened, '+listed+' listed on a recent employer feed, '+recent+' also published within 72 hours. Application forms unconfirmed.'})
-    return {local:true,profile_key:owner,rows,events,coverage,listed,recent,counts:{'Review queue':rows.filter(x=>x.lane==='review').length,
+    return {local:true,postInputs:{history,alerts,leads,apify},profile_key:owner,rows,events,coverage,listed,recent,counts:{'Review queue':rows.filter(x=>x.lane==='review').length,
       'Tracked records':apps.length},history_checked:true,status:'Local records',missing}
   }
   async function readBoard(){
@@ -2506,6 +2508,16 @@ window.northstarBoard = (() => {
       fallback.events.push(...snapshot.events||[])
       snapshot=fallback
     }
+    if(window.postBoard?.signals&&snapshot.profile_key===profile_key&&tab!=='activity'){
+      try{
+        const posts=await window.postBoard.signals(profile_key,snapshot.postInputs)
+        const existing=new Set(snapshot.rows.filter(x=>x.lane!=='signals').map(x=>listingKey(x.url)))
+        snapshot.rows=snapshot.rows.filter(x=>x.lane!=='signals'||x.source!=='LinkedIn Posts')
+        for(const x of snapshot.rows)existing.add(listingKey(x.url))
+        for(const x of posts)if(!existing.has(x.identity))snapshot.rows.push(x)
+      }catch{snapshot.postsUnavailable=true}
+    }
+    delete snapshot.postInputs
     if(tab==='activity'&&snapshot.profile_key===profile_key){
       try{
         const cloud=await request('sheets/activity')
@@ -2766,7 +2778,30 @@ function postMethods(t){
 function postLink(v){
   try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}
 }
+function feedPosts(inbox,owner){
+  if(!owner||inbox?.profile_key!==owner)return []
+  const out=[]
+  for(const x of inbox.items||[]){
+    if(x.source!=='LinkedIn Posts'||!postLink(x.url)||!listingKey(x.url).startsWith('post:'))continue
+    const m=String(x.review_note||'').match(/(?:^|\|\s*)LI feed\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/i)
+    if(!m)continue
+    const [,age,employer,location,evidence]=m
+    const a=age.match(/^(\d{1,4})([mhd])$/i)
+    const seen=Date.parse(x.found)
+    // Relative UI ages are rounded down. Use the oldest possible time.
+    const time=a?seen-(Number(a[1])+1)*({m:60000,h:3600000,d:86400000}[a[2].toLowerCase()]):
+      /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(age)?Date.parse(age):NaN
+    if(!(time<=seen&&seen<=Date.now()&&time>0))continue
+    out.push({url:x.url,role:x.title,employer,location,post_text:evidence+' / '+employer+' / '+location,
+      posted:new Date(time).toISOString(),complete:false,relative:!!a,cloudPost:true})
+  }
+  return out
+}
 function postReview(t,p){
+  t=t.normalize('NFKC').replace(/[\u200b-\u200d]/g,'').replace(/[’‘]/g,"'")
+  if(/\b(?:hiring for .{1,100}\?\s*(?:let.s connect|tag a recruiter)|seeking employment|help me find|i am open to work|looking for my next|job hunting|seeking opportunities|hiring trends|not currently hiring)\b/i.test(t))return 'Personal update or no open role'
+  if(/\b(?:property management|short.term rental|malaysia|philippines|dubai|singapore|ksa|saudi arabia)\b/i.test(t.slice(0,400))&&!/\b(?:india|bengaluru|mumbai|hyderabad|delhi)\b/i.test(t))return 'Outside target market'
+  if(/\b(?:we[' ]?re|we are|i[' ]?m|i am|our team is)\s+(?:actively\s+)?(?:looking for|seeking)\s+(?:a |an )?(?:senior |regional |associate |group )?(?:head|director|manager|vp|avp|lead|chief|operations manager)\b/i.test(t))t='Hiring for '+t
   let {kind,reason}=screenPost(t.replace(/[’‘]/g,"'"),p)
   if(/real estate|associate manager.{0,12}supply chain|engineering manager|software developer|civil engineer|accounting specialist|radiologist|hiring[\s:–-]+doctors/i.test(t))reason='Outside target function or industry'
   if(/(role|vacancy|position|applications?) (?:is |now |has been )?(?:closed|filled)|no longer accepting/i.test(t))reason='Closed'
@@ -2909,6 +2944,10 @@ window.postBoard=(()=>{
     const sources=(result.jobs||[]).map(j=>[j.company||'',j.title||'',j.url,j.posted||'',j.description||''])
     return {profile_key:result.profile_key,notes:temporary,proof:[],sources,legacy:true}
   }
+  async function fromInbox(owner){
+    try{return feedPosts(await request('cloud/inbox'),owner)}
+    catch{return null}
+  }
   async function readArchive(){
     try{return await request('apify/leads')}
     catch(e){if(e.message!=='Not Found')throw e}
@@ -2921,12 +2960,14 @@ window.postBoard=(()=>{
     ctx=null
     status.textContent='Reading saved posts…';body.replaceChildren();filters.replaceChildren()
     try{
-      const [raw,manual,data,alerts]=await Promise.all([readArchive(),request('leads'),readContext(key),request('alerts').catch(()=>({profile_key:key,items:[]})),syncApps()])
+      const [raw,manual,data,alerts,cloud]=await Promise.all([readArchive(),request('leads'),readContext(key),request('alerts').catch(()=>({profile_key:key,items:[]})),fromInbox(key),syncApps()])
       if(seq!==version||key!==profile_key)return
       if([raw,manual,data,alerts].some(r=>r.profile_key!==key))throw Error('Profile changed. Reload Northstar.')
       ctx=data
-      rows=collect(raw,manual,ctx,alerts.items||[])
+      rows=collect(raw,manual,ctx,[...alerts.items||[],...cloud||[]])
       status.textContent=rows.length+' unique post links · '+rows.filter(x=>!x.complete).length+' to check for missing text'+(appReady?'':' · Application tracker unavailable')
+      const matches=rows.filter(x=>x.group==='Relevant').length
+      status.textContent+=' / '+(cloud===null?'Cloud posts unavailable':cloud.length+' cloud post'+(cloud.length===1?'':'s'))+' / '+matches+' recent match'+(matches===1?'':'es')
       if(ctx.legacy)status.textContent+=' · Compatibility mode. Post edits last until reload or sign-out. Save your résumé and message in Applications.'
       const search=node('input','');search.placeholder='Search posts, companies or authors';search.value=query
       search.oninput=()=>{query=search.value;list()}
@@ -2936,8 +2977,8 @@ window.postBoard=(()=>{
       }
       const finder=panel(filters)
       finder.append(node('h3','Search LinkedIn posts from the last 24 hours'),
-        node('p','Open a search in your browser. Sign in on LinkedIn if prompted. Copy the post link and full text into Add post to review a draft.'),
-        external('Healthcare operations today',postSearch()),node('p','Search the past week'))
+        node('p','Public posts are checked at 9 AM, 1 PM and 5 PM IST. For a personal feed post, use Add post with the original permalink, text and publication time.'),
+        external('Open my LinkedIn feed','https://www.linkedin.com/feed/'),node('span','  '),external('Healthcare operations today',postSearch()),node('p','Search the past week'))
       postSearchLinks(finder)
       filters.append(search);list()
       if(openAfterLoad){const target=openAfterLoad;openAfterLoad=null;edit(target)}
@@ -2949,9 +2990,10 @@ window.postBoard=(()=>{
     for(const x of rows){
       if(filter!=='All'&&x.group!==filter||![x.text,x.company,x.author,x.role].join(' ').toLowerCase().includes(query.toLowerCase()))continue
       const box=panel(body)
-      box.append(node('small',[x.app?.stage||x.reason||(x.tele?'Telehealth leadership':null)||('Priority '+x.score+'/100'),x.posted&&Number.isFinite(Date.parse(x.posted))?stamp(x.posted):'Date unknown',x.complete?'':'Check preview'].filter(Boolean).join('   ·   ')),
+      box.append(node('small',[x.app?.stage||x.reason||(x.tele?'Telehealth leadership':null)||('Priority '+x.score+'/100'),x.posted&&Number.isFinite(Date.parse(x.posted))?(x.relative||x.published_at?'Approx. ':'')+stamp(x.posted):'Date unknown',x.complete?'':'Check preview'].filter(Boolean).join('   ·   ')),
         node('h3',x.role||x.text.slice(0,105)),node('p',[x.author,x.company,x.method.label].filter(Boolean).join(' · ')),
         action('Review post',()=>edit(x)),external('Original post',x.url))
+      if(x.cloudPost)box.append(node('p',x.text))
       if(x.app)box.append(action('Open application',()=>openApp(x.app)))
       if(!x.reason&&!x.app)feedbackAction(box,{...x,title:x.role||x.text.slice(0,130),evidence:x.text,source:'LinkedIn Posts'})
     }
@@ -2975,6 +3017,11 @@ window.postBoard=(()=>{
     }
     input(box,'url','LinkedIn post URL',1800).readOnly=!!x.url
     input(box,'text','Post text · replace any shortened preview',16000,5)
+    const published=node('input','')
+    published.type='datetime-local'
+    const timeLabel=node('label','Published (local time, leave blank if unknown)')
+    timeLabel.append(published)
+    if(!x.id&&!x.posted)box.append(timeLabel)
     const check=node('input','');check.type='checkbox';check.checked=!!x.complete
     const label=node('label','');label.append(check,' Full post or job description available');box.append(label)
     const pair=node('div','');pair.className='pair';box.append(pair)
@@ -3085,10 +3132,16 @@ window.postBoard=(()=>{
       if(!postLink(d.url)||!listingKey(d.url).startsWith('post:')||d.text.length<3)return error(Error('Provide a LinkedIn post link with an activity ID and the post text.'))
       if(d.finding&&!postLink(d.citation))return error(Error('Include an HTTPS source for the finding.'))
       try{
+        const time=published.value?new Date(published.value).toISOString():x.posted
+        if(time&&Date.parse(time)>Date.now())throw Error('Publication time cannot be in the future.')
+        if(!ctx.legacy&&!rows.some(r=>listingKey(r.url)===listingKey(d.url)&&r.id)&&!postReview(d.text,currentProfile)){
+          try{await request('leads','POST',{profile_key:key,url:d.url,evidence:d.text.slice(0,5000),author_name:d.author,...(time?{published_at:time}:{})})}
+          catch(e){if(!/Already saved/i.test(e.message))throw e}
+        }
         if(ctx.legacy){
           if(!rows.some(r=>listingKey(r.url)===listingKey(d.url)&&r.id)){
             try{
-              await request('leads','POST',{profile_key:key,url:d.url,evidence:d.text.slice(0,5000),author_name:d.author})
+              await request('leads','POST',{profile_key:key,url:d.url,evidence:d.text.slice(0,5000),author_name:d.author,...(time?{published_at:time}:{})})
             }catch(e){if(!/Already saved/i.test(e.message))throw e}
           }
           if(key!==profile_key)return false
@@ -3242,7 +3295,36 @@ window.postBoard=(()=>{
     cloud.append(node('small','03   /   APIFY'),node('h3','Supplementary searches'),node('p',data[3].items?data[3].items.length+' saved leads, including posts shown above.':'Saved leads unavailable.'),action('Saved Apify leads',()=>visit('extracted')),action('Usage & connection',()=>{visit('alerts');el('apifyPanel').scrollIntoView()}))
     root.replaceChildren(primary,secondary)
   }
-  return {load,clear,centre}
+  async function signals(owner,inputs){
+    const [raw,manual,context,alerts,cloud,history]=await Promise.all([inputs?.apify||readArchive(),inputs?.leads||request('leads'),readContext(owner),inputs?.alerts||request('alerts'),fromInbox(owner),inputs?.history||request('applications')])
+    if(owner!==profile_key||[raw,manual,context,alerts,history].some(r=>r.profile_key!==owner))throw Error('Profile changed.')
+    const tracked=new Set(history.items.map(x=>listingKey(x.url)))
+    const roles=new Set(history.items.map(roleKey).filter(Boolean))
+    return collect(raw,manual,context,[...alerts.items||[],...cloud||[]]).filter(x=>x.group==='Relevant'&&!tracked.has(listingKey(x.url))&&!roles.has(roleKey({company:x.company,title:x.role})))
+      .map(x=>({identity:listingKey(x.url),lane:'signals',title:x.role||x.text.slice(0,110),company:x.company||x.author,
+        source:'LinkedIn Posts',url:x.url,location:x.location,published:x.posted,
+        reason:(x.relative||x.published_at?'Approx. ':'')+stamp(x.posted)+' / '+x.text.slice(0,300)+' / Confirm the opening and requirements on LinkedIn.'}))
+  }
+  // Only the signed-in page can save a candidate. Validate again before writing.
+  let importing=Promise.resolve()
+  window.addEventListener?.('message',event=>{
+    if(event.origin!==location.origin||event.source!==window||event.data?.kind!=='ns-candidate'||!profile_key)return
+    const owner=profile_key,{url,text,posted}=event.data
+    if(typeof url!=='string'||typeof text!=='string'||typeof posted!=='string'||text.length>5000||url.length>1800)return
+    if(!/^https:\/\/www\.linkedin\.com\/(?:posts\/|feed\/update\/)/.test(url)||!listingKey(url).startsWith('post:'))return
+    const age=Date.now()-Date.parse(posted)
+    if(!(age>=0&&age<=72*3600000)||postReview(text,currentProfile)||suppressed({url,title:text,evidence:text}))return
+    if(!/\b(?:india|bengaluru|bangalore|delhi|lucknow|hyderabad|mumbai|thane|pune|ahmedabad|gurugram|gurgaon|noida|kochi|chennai|mohali|kolkata|jaipur|chandigarh|ncr)\b/i.test(text))return
+    importing=importing.then(async()=>{
+      if(profile_key!==owner)return
+      const [apps,leads]=await Promise.all([request('applications'),request('leads')])
+      if(profile_key!==owner||apps.profile_key!==owner||leads.profile_key!==owner)return
+      if([...apps.items,...leads.items].some(x=>listingKey(x.url)===listingKey(url)))return
+      await request('leads','POST',{profile_key:owner,url,evidence:text,kind:'Hiring post',published_at:posted})
+      if(owner===profile_key)status.textContent='Feed candidate saved for review. Refresh saved posts to see it.'
+    }).catch(e=>{if(owner===profile_key&&e.status!==409)status.textContent='Feed import failed. Recheck the original post.'})
+  })
+  return {load,clear,centre,signals}
 
 })()
 
