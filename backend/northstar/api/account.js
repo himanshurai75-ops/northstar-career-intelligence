@@ -2154,6 +2154,10 @@ function postMethods(t){
 function postLink(v){
   try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}
 }
+function hospitalFloor(t){
+  const s=signalText(t)
+  return /\bfloor manager\b/.test(s.slice(0,160))&&/\bhospital (?:floor )?operations\b/.test(s)&&/\bpatient (?:care|admission|experience)\b/.test(s)
+}
 function postReview(t,p){
   let {kind,reason}=screenPost(t.replace(/[’‘]/g,"'"),p)
   if(/real estate|associate manager.{0,12}supply chain|engineering manager|software developer|civil engineer|accounting specialist|radiologist|hiring[\s:–-]+doctors/i.test(t))reason='Outside target function or industry'
@@ -2166,7 +2170,7 @@ function postReview(t,p){
     const discipline='(?:operations?|ops|customer success|customer experience|cx|patient experience|customer support|service delivery|workforce management|operational excellence|process excellence|business transformation|strategy and transformation|hospital administration|telehealth|telemedicine|virtual care|clinical services|clinic management|healthcare services)'
     const level='(?:manager|head|director|lead|vp|avp|vice president|gm|chief)'
     const adjacent=new RegExp('\\b(?:'+level+'(?: \\w+){0,4} '+discipline+'|'+discipline+'(?: \\w+){0,3} '+level+'|coo|chief of staff|chief operating officer|(?:business|cluster|city|unit|regional|centre|center|clinic) head)\\b')
-    if(!adjacent.test(opening))reason='No clear operations or CX leadership title in the opening'
+    if(!adjacent.test(opening)&&!hospitalFloor(t))reason='No clear operations or CX leadership title in the opening'
   }
   return reason||''
 }
@@ -2282,10 +2286,11 @@ window.postBoard=(()=>{
         const reason=suppressed({...x,title:x.role||x.text,evidence:x.text})||x.stage==='Archived'?'Dismissed or archived':postReview(x.text,currentProfile)
         const points=[['Hiring intent',25],['Leadership & function',25]]
         if(/healthcare|healthtech|hospital|clinic|telehealth|patient|wellness|diagnostic/i.test(x.text))points.push(['Healthcare',20])
-        if(/india|bengaluru|delhi|lucknow|hyderabad|mumbai|pune|gurugram|noida/i.test(x.text))points.push(['Location',10])
+        if(/india|bengaluru|bangalore|delhi|lucknow|hyderabad|mumbai|pune|gurugram|noida/i.test(x.text))points.push(['Location',10])
         if(method.options.length)points.push(['Application route',10])
         const recent=Date.parse(x.posted)<=Date.now()&&Date.now()-Date.parse(x.posted)<=72*3600000
         if(recent)points.push(['Within 72 hours',10])
+        if(hospitalFloor(x.text))points.push(['Floor management · check seniority',-40])
         const score=reason?0:points.reduce((n,p)=>n+p[1],0)
         return {...x,app,method,reason,score,points,tele:!reason&&!app&&telehealthLeadership(x.text),group:app||x.stage==='Contacted'?'Tracked':reason?'Filtered':recent?'Relevant':'Older or undated'}
       }).sort((a,b)=>preferenceOrder(a,b)||Number(b.tele)-Number(a.tele)||b.score-a.score||(Date.parse(b.posted)||0)-(Date.parse(a.posted)||0))
@@ -2630,6 +2635,34 @@ window.postBoard=(()=>{
     cloud.append(node('small','03   /   APIFY'),node('h3','Supplementary searches'),node('p',data[3].items?data[3].items.length+' saved leads, including posts shown above.':'Saved leads unavailable.'),action('Saved Apify leads',()=>visit('extracted')),action('Usage & connection',()=>{visit('alerts');el('apifyPanel').scrollIntoView()}))
     root.replaceChildren(primary,secondary)
   }
+  // Confirm storage before the reader considers a delivery complete.
+  let importing=Promise.resolve()
+  window.addEventListener?.('message',event=>{
+    if(event.origin!==location.origin||event.source!==window||event.data?.kind!=='ns-candidate')return
+    const owner=profile_key,{id,url,text,posted}=event.data
+    const done=result=>window.postMessage({kind:'ns-result',id,result},location.origin)
+    if(!owner)return done('offline')
+    if(typeof url!=='string'||typeof text!=='string'||typeof posted!=='string'||text.length>5000||url.length>1800||
+       !/^https:\/\/www\.linkedin\.com\/(?:posts\/[\w%.-]+(?:activity|share|ugcPost)-\d{10,22}(?:-[\w-]+)?|feed\/update\/urn:li:(?:activity|share|ugcPost):\d{10,22})\/?$/.test(url))return done('invalid')
+    const age=Date.now()-Date.parse(posted)
+    if(!(age>=0&&age<=72*3600000))return done('stale')
+    if(postReview(text,currentProfile))return done('filtered')
+    if(suppressed({url,title:text,evidence:text}))return done('dismissed')
+    if(!/\b(?:india|bengaluru|bangalore|delhi|lucknow|hyderabad|mumbai|thane|pune|ahmedabad|gurugram|gurgaon|noida|kochi|chennai|mohali|kolkata|jaipur|chandigarh|ncr)\b/i.test(text.normalize('NFKC')))return done('location')
+    importing=importing.then(async()=>{
+      if(profile_key!==owner)return done('offline')
+      const [apps,leads]=await Promise.all([request('applications'),request('leads')])
+      if(profile_key!==owner||apps.profile_key!==owner||leads.profile_key!==owner)return done('offline')
+      if([...apps.items,...leads.items].some(x=>listingKey(x.url)===listingKey(url)))return done('duplicate')
+      const saved=await request('leads','POST',{profile_key:owner,url,evidence:text,kind:'Hiring post',published_at:posted})
+      if(!saved?.id)return done('retry')
+      done('saved')
+      if(owner===profile_key){
+        status.textContent='Feed candidate saved for review. Refresh saved posts to see it.'
+        if(!el('linkedin').hidden&&filters.querySelector('input')&&!body.querySelector('textarea,form'))void load()
+      }
+    }).catch(e=>done(e.status===409?'duplicate':e.status===401?'offline':e.status===422?'invalid':'retry'))
+  })
   return {load,clear,centre}
 
 })()
