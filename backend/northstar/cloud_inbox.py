@@ -79,6 +79,9 @@ def write(path,value):
 def store(path,book,result):
     folder=ALERTS/path.stem
     result=dict(result,book=book,updated=time.time())
+    previous=load(folder/'cloud.cache')
+    if 'agentLog' not in result and previous.get('book')==book and 'agentLog' in previous:
+        result['agentLog']=previous['agentLog']
     write(folder/'cloud.cache',result)
     write(folder/'cloud-inbox.json',result['items'])
     write(folder/'cloud.state',dict(at=time.time(),error=''))
@@ -101,6 +104,15 @@ def refresh(path):
                        params=[('ranges',f"'{name}'!A1:{limit}") for name,limit in TABS.items()])
         resp.raise_for_status()
         result=parse({name:g['values'] for name,g in zip(TABS,resp.json()['valueRanges'])})
+        # Optional agent timeline must never prevent the discovery inbox from syncing.
+        try:
+            log=httpx.get(sheets.BASE+'/'+book+"/values/'Agent Review'!W1:AB",
+                          headers=headers,timeout=8)
+            log.raise_for_status()
+            result['agentLog']=dict(events=sheets.parse_activity(log.json().get('values',[])),
+                                    at=datetime.now(IST).isoformat())
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,AttributeError):
+            pass
         with sheets.LOCK:
             if path.exists() and json.loads(sheets.protect(path.read_bytes(),True)).get('id')==book:
                 store(path,book,result)

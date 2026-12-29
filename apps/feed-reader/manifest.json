@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Northstar feed reader",
+  "version": "1.0.0",
+  "description": "Screen visible LinkedIn hiring posts for the local Northstar board.",
+  "background": {
+    "service_worker": "relay.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/*"
+      ],
+      "js": [
+        "feed.js"
+      ]
+    },
+    {
+      "matches": [
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "board.js"
+      ]
+    }
+  ]
+}

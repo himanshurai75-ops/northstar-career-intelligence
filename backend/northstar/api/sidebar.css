@@ -1,0 +1,66 @@
+*{box-sizing:border-box}
+body{--rail:252px;--deep:#102d38;--green:#076558;--muted:#516674;margin:0;background:#f4f7f7;color:#142f3d;font:15px/1.5 "Segoe UI",Arial,sans-serif}
+body.nav-open:has(#tabs:not([hidden])){padding-left:var(--rail)}
+#topbar{display:flex;align-items:center;gap:16px;padding:12px clamp(16px,3vw,44px);background:white;color:var(--deep);border-bottom:1px solid #dae4e5;min-height:62px}
+#topbar span{margin-left:auto;color:var(--muted);font-size:14px}
+#topbar b{font-size:17px}
+#topbar button,#tabs #closeNav{margin:0;padding:6px 11px;cursor:pointer;font:600 14px/1.4 "Segoe UI",Arial,sans-serif;background:none;border:1px solid #d3e0df;border-radius:8px;color:var(--green)}
+#topbar #navToggle{font-size:20px;padding:2px 9px}
+body:has(#tabs[hidden]) #navToggle,body:has(#tabs[hidden]) #navShade,body:has(#tabs[hidden]) #navTitle,#tabs[hidden],#navShade[hidden]{display:none!important}
+body:has(#tabs[hidden]) #topbar span{margin:0 auto;font-size:22px;font-weight:700}
+main{width:min(1140px,100%);margin:auto;padding:24px clamp(14px,3vw,40px) 80px}
+#tabs{position:fixed;inset:0 auto 0 0;z-index:1001;width:var(--rail);display:none;overflow:auto;padding:22px 15px 36px;background:var(--deep);color:white;border:0;margin:0;scrollbar-width:thin;scrollbar-color:#4b6772 transparent}
+.nav-open #tabs{display:block}
+#tabs .ns-logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:24px;letter-spacing:-.6px;margin:0 10px 25px}
+#tabs .ns-logo b{color:#9aedce;font-size:29px}
+#tabs #closeNav{display:none;margin-left:auto;color:#fff;border:none;font-size:20px}
+#tabs button,#tabs #cfShortcut,#tabs summary{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;min-height:40px;cursor:pointer;background:transparent;border:none;color:#dcecee;font:500 14px/1.4 "Segoe UI",Arial,sans-serif;border-radius:8px;margin:2px 0}
+#tabs button svg{flex:none;color:#9ebfc6}
+#tabs em{font:600 12px/1.4 "Segoe UI",Arial,sans-serif;margin-left:auto}
+#tabs .ns-group,#tabs summary{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;color:#a2c4ca}
+#tabs .ns-group{margin:0 12px 10px}
+#tabs button:hover,#tabs summary:hover,#tabs #cfShortcut:hover{background:#214550}
+#tabs button[aria-current=page]{background:#bcf1dd;color:#103e39;font-weight:700}
+#tabs button[aria-current=page] svg{color:#116451}
+#tabs details{padding:5px 0;border-radius:0;border:0;border-top:1px solid #30505a;margin:6px 0 0;background:none}
+#tabs summary::after{content:'+';margin-left:auto;font-size:17px}
+#tabs details[open] summary::after{content:'\2212'}
+#tabs summary::-webkit-details-marker{display:none}
+#tabs :focus-visible,#topbar :focus-visible{outline:3px solid #eeba64;outline-offset:1px}
+#navShade{display:none}
+#jobBoard{display:block;border:none;overflow:visible;min-height:0}
+#jobBoard .jb-body{padding:0}
+#jobBoard .jb-card,#jobBoard .jb-metrics button{box-shadow:0 2px 4px #123d4305}
+#jobBoard .jb-metrics button{padding:18px}
+#jobBoard .jb-metrics strong{font-size:33px}
+#jobBoard .ns-live,#jobBoard .ns-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:16px 0}
+#jobBoard .ns-live{padding:15px 18px;background:#dfefea;border-radius:10px;color:#115448}
+#jobBoard .ns-live span{font-size:13px}
+#jobBoard .ns-controls select{max-width:100%;width:auto;display:block;padding:10px;background:white;border:1px solid #cedcdd;border-radius:8px;color:#183949;font:inherit}
+#jobBoard .ns-timeline{background:white;border:1px solid #d7e2e1;border-radius:14px;overflow:hidden;margin:0 0 24px}
+#jobBoard .ns-event{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:start;gap:15px;padding:18px 20px}
+#jobBoard .ns-event+.ns-event{border-top:1px solid #e0e9e9}
+#jobBoard .ns-event p{margin:3px 0 6px;color:#415e6b;font-size:14px}
+#jobBoard .ns-number{display:grid;place-items:center;background:#eaf0f5;color:#264756;border-radius:10px;font-weight:700;min-height:40px}
+#jobBoard .ns-badge{border-radius:20px;padding:4px 10px;background:#edf1f5;color:#465e6e;font-size:12px;font-weight:700}
+#jobBoard .ns-badge:is([data-state=Completed],[data-state=Saved]){background:#e1f6ed;color:#07614e}
+#jobBoard .ns-badge:is([data-state=Partial],[data-state=Blocked],[data-state="Timed out"],[data-state="Retry requested"]){background:#fff1d5;color:#83480e}
+#jobBoard .ns-badge[data-state=Working]{background:#ddedff;color:#104c9a}
+@media(max-width:880px){
+body.nav-open:has(#tabs:not([hidden])){padding-left:0}
+#tabs #closeNav{display:block;width:auto}
+#navShade{display:block;position:fixed;inset:0;z-index:1000;background:#0f293b77;border:none;margin:0;width:100%;height:100%;border-radius:0}
+#topbar span{display:none}
+#topbar #out{margin-left:auto}
+#topbar{gap:9px}
+}
+@media(max-width:550px){
+#jobBoard .ns-event{grid-template-columns:32px minmax(0,1fr);padding:14px 12px;gap:8px}
+#jobBoard .ns-badge{grid-column:2;width:fit-content}
+#jobBoard .ns-number{min-height:32px}
+#jobBoard .jb-metrics button{padding:12px}
+}
+@media print{#topbar,#tabs,#navShade{display:none!important}body.nav-open:has(#tabs:not([hidden])){padding:0}}
+
+#topbar #navToggle{font-size:15px;padding:7px 11px}
+#jobBoard .jb-metrics{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
