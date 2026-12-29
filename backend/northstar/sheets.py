@@ -55,7 +55,21 @@ def save(path,data):
 
 def post(url,**kw):
     try:
-        r=httpx.post(url,timeout=25,**kw)
+        # Only replay deterministic replacement writes to existing managed tabs.
+        import time
+        operations=kw.get('json',{}).get('requests',[])
+        repeatable=url.endswith(':batchUpdate') and operations and all(
+            len(op)==1 and next(iter(op)) in {
+                'updateSheetProperties','updateCells','repeatCell','updateDimensionProperties'
+            } for op in operations)
+        for attempt in range(3):
+            r=httpx.post(url,timeout=25,**kw)
+            if not repeatable or r.status_code not in (429,502,503,504) or attempt==2:
+                break
+            delay=r.headers.get('Retry-After','')
+            if delay and (not delay.isdecimal() or len(delay)>2 or int(delay)>8):
+                break
+            time.sleep(max(2**attempt,int(delay or 0)))
         if r.status_code in (400,401) and url==TOKEN:
             raise HTTPException(409,'Google sign-in expired or invalid. Renew Google access in Analytics.')
         if r.status_code==403:
@@ -151,6 +165,19 @@ def sync(path,tables,partial=False):
             data['id']=result['spreadsheetId']
             data['ids']={s['properties']['title']:s['properties']['sheetId'] for s in result['sheets']}
             save(path,data)
+        if "Activity" in tables and "Activity" in data.get("ids",{}):
+            # Previously paired workbooks can have an outdated mapping from before consolidation.
+            try:
+                resp=httpx.get(BASE+'/'+data['id'],headers=headers,
+                               params={'fields':'sheets(properties(sheetId,title))'},timeout=12)
+                resp.raise_for_status()
+                current={x["properties"]["title"]:x["properties"]["sheetId"] for x in resp.json()["sheets"]}
+            except (KeyError,ValueError,httpx.HTTPError):
+                raise HTTPException(503,"Could not check activity destinations")
+            if {"Local Activity","Agent Review","Activity"} <= current.keys():
+                tables=dict(tables)
+                tables["Local Activity"]=tables.pop("Activity")
+                data["ids"]["Local Activity"]=current["Local Activity"]
         ensure_tabs(path,data,tables,headers)
         # Only write changed managed tabs. User-created tabs are never targets.
         hashes={name:hashlib.sha256(json.dumps(rows).encode()).hexdigest() for name,rows in tables.items()}
@@ -164,12 +191,53 @@ def sync(path,tables,partial=False):
     return dict(connected=True,sheet=data['id'],last=data.get('last',''))
 
 
+def parse_activity(rows):
+    from datetime import timedelta,timezone
+    if not rows or rows[0][:6]!=["Time IST","Agent","Module","Status","Result or current task","Run ID"]:
+        raise ValueError("Missing agent log")
+    events=[]
+    for row in rows[1:]:
+        if len(row)<6:
+            continue
+        stamp,number,_,state,detail,run=row[:6]
+        if number not in {f"{i:02}" for i in range(16)} or state not in {
+                "Started","Working","Completed","Blocked","Partial","Saved"}:
+            continue
+        try:
+            at=datetime.strptime(stamp,"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone(timedelta(hours=5,minutes=30)))
+        except (TypeError,ValueError):
+            continue
+        if not str(run).startswith("NS-"):
+            continue
+        events.append(dict(agent=number,at=at.isoformat(),outcome=state,cloud=True,
+                           result="Cloud / "+str(detail)[:420]))
+    return sorted(events,key=lambda x:x["at"],reverse=True)[:100]
+
+
 def register(api,private):
     def account(request,body):
         with private(request) as (_,uid,t,pid):
             if pid.hex!=body.profile_key:
                 raise HTTPException(409,'Reload Northstar.')
             return ROOT/'.local'/'sheets'/(pid.hex+'.bin')
+
+    @api.get('/sheets/activity')
+    def activity(request:Request):
+        with private(request) as (_,uid,t,pid):
+            path=ROOT/'.local'/'sheets'/(pid.hex+'.bin')
+        try:
+            if not path.is_file():
+                return dict(profile_key=pid.hex,events=[],connected=False)
+            data=json.loads(protect(path.read_bytes(),True))
+            token=post(TOKEN,data={**data['client'],'refresh_token':data['refresh'],'grant_type':'refresh_token'})
+            headers={'Authorization':'Bearer '+token['access_token']}
+            resp=httpx.get(BASE+'/'+data['id']+"/values/'Agent Review'!W1:AB",
+                           headers=headers,timeout=8)
+            resp.raise_for_status()
+            events=parse_activity(resp.json().get("values",[]))
+            return dict(profile_key=pid.hex,events=events,connected=True)
+        except (KeyError,ValueError,TypeError,OSError,httpx.HTTPError):
+            raise HTTPException(503,"Cloud activity unavailable")
 
     @api.post('/sheets/connect')
     def connect(body:Client,request:Request):

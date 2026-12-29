@@ -3,12 +3,14 @@ from uuid import UUID
 
 
 @contextmanager
-def tenant_transaction(conn, tenant):
+def tenant_transaction(conn, tenant, *, snapshot=False):
     # Only pass the tenant resolved by the trusted service layer.
     key = str(UUID(str(tenant)))
     if conn.info.transaction_status != 0:
         raise ValueError("An idle connection is required")
     with conn.transaction():
+        if snapshot:
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         conn.execute("SELECT set_config('northstar.tenant', %s, true)", (key,))
         yield conn
 
