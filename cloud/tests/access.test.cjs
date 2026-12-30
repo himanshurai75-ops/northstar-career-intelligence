@@ -2,9 +2,9 @@ const test=require('node:test'),assert=require('node:assert/strict'),api=require
 test('owner gate, wrong user, callback state, session, workbook read and logout',async()=>{
  const env=process.env,old=global.fetch
  try{
- const call=async(url='',cookie='',method='GET',origin='https://example.org',host='example.org')=>{
+ const call=async(url='',cookie='',method='GET',origin='https://example.org',host='example.org',body)=>{
  const res={setHeader(k,v){this[k]=v},end(v){this.body=v&&JSON.parse(v)}}
- await api({url:'/api/board'+url,method,headers:{cookie,origin,host}},res);return res
+ await api({url:'/api/board'+url,method,body,headers:{'content-type':'application/json',cookie,origin,host}},res);return res
  }
  delete env.NS_SESSION_KEY
  assert.equal((await call()).statusCode,503)
@@ -16,8 +16,9 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal((await alias('?login&code=ignored')).statusCode,403)
  assert.equal((await alias('?code=ignored&state=ignored')).Location,undefined)
  let email='other@example.org'
- global.fetch=async url=>({ok:true,json:async()=>url.includes('token')?{access_token:'example'}:url.includes('userinfo')?{email,email_verified:true}:{valueRanges:[
- [['Checked IST','','','','','','','','','','Job ID']], [['Time IST','','','','','Run ID']], [['Company','','','','','','','Listing'],['Acme','Director']], [['Found IST','','','','','','','Review']], [['Received IST','','','','','Listing'],['now','test','Director','Acme','','https://example.org'],['now','test','Head','Example','','https://example.org/job'],['now','test','Lead','Example','','javascript:alert(1)']], [['Dismissed IST','','Listing']]
+ const writes=[]
+ global.fetch=async (url,opt)=>({ok:true,json:async()=>url.includes(':append?')?(()=>{assert.match(url,/Northstar%20Actions.*valueInputOption=RAW/);const values=JSON.parse(opt.body).values;writes.push(values[0]);return {updates:{updatedData:{values}}}})():url.includes('token')?{access_token:'example',scope:'https://www.googleapis.com/auth/spreadsheets'}:url.includes('userinfo')?{email,email_verified:true}:{valueRanges:[
+ [['Checked IST','','','','','','','','','','Job ID']], [['Time IST','','','','','Run ID']], [['Company','','','','','','','Listing'],['Acme','Director'],['','Unknown employer role']], [['Found IST','','','','','','','Review']], [['Received IST','','','','','Listing'],['now','test','Director','Acme','','https://example.org'],['now','test','Head','Example','','https://example.org/job'],['now','test','Lead','Example','','javascript:alert(1)']], [['Dismissed IST','','Listing']],[["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"],...writes],[],[],[],[]
  ].map(values=>({values}))}})
  const login=await call('?login'),state=new URL(login.Location).searchParams.get('state'),cookie=login['Set-Cookie'].split(';')[0]
  assert.equal((await call('?code=x&state=wrong',cookie)).Location,'/?access=denied')
@@ -30,5 +31,26 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal((await call('',auth+'xxx')).statusCode,401)
  assert.equal((await call('?logout',auth,'POST','https://bad.example')).statusCode,405)
  assert.match((await call('?logout',auth,'POST'))['Set-Cookie'],/Max-Age=0/)
+ const initial=(await call('',auth)).body
+ assert.equal(initial.applications.length,2)
+ assert.equal(initial.agents.length,16)
+ const edit=await call('?login&edit'),edcb=await call('?code=x&state='+new URL(edit.Location).searchParams.get('state'),edit['Set-Cookie'].split(';')[0]),session=edcb['Set-Cookie'].split(';')[0]
+ const post=(body,c=session,origin='https://example.org')=>call('?action',c,'POST',origin,'example.org',body)
+ const op={event:require('node:crypto').randomUUID(),id:initial.jobs[0].id,action:'Shortlist'}
+ assert.equal((await post(op,auth)).statusCode,403)
+ assert.equal((await post(op,session,'https://bad.example')).statusCode,405)
+ assert.equal((await post({...op,action:'Delete'})).statusCode,400)
+ assert.equal((await post(op)).statusCode,200)
+ assert.equal((await post(op)).statusCode,200)
+ assert.equal(writes.length,1)
+ assert.equal((await call('',session)).body.saved.length,1)
+ const fresh=()=>require('node:crypto').randomUUID()
+ assert.equal((await post({...op,event:fresh(),action:'Applied'})).statusCode,409)
+ assert.equal((await post({...op,event:fresh(),action:'Applied',version:op.event})).statusCode,200)
+ assert.equal((await call('',session)).body.applications.length,3)
+ await post({...op,event:fresh(),action:'Outreach',note:'=literal'})
+ assert.equal((await call('',session)).body.docs[0].detail,'=literal')
+ for(let i=0;i<2;i++)await post({...op,event:fresh(),action:'Request',agent:'07'})
+ assert.equal((await call('',session)).body.requests.length,1)
  }finally{global.fetch=old}
 })
