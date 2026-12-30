@@ -1,0 +1,6 @@
+# Northstar cloud companion
+Import only the cloud directory as a Vercel project with Other preset, Node 24 and public output. Disable access to files outside the root directory. No desktop database, Google credentials, login details or spreadsheet IDs belong in Git.
+
+Use production-only Vercel environment settings NS_ORIGIN (exact HTTPS origin without trailing slash), NS_OWNER (one verified email), NS_SHEET (workbook ID), NS_SESSION_KEY (32 random bytes in hex), GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Configure Google OAuth Web client with NS_ORIGIN/api/board as the exact authorised redirect URI, Sheets API enabled and the owner as a test user. The Google scope is read access to spreadsheets. The app queries only the designated workbook. Encrypted session cookies last at most 45 minutes. Never commit tokens or use public environment variable prefixes. Redeploy after configuration. Test owner, unauthorised user, logout and direct API requests before rollout.
+
+This is a read-only companion. It does not replace the Windows application, import its database, run desktop workers or schedule email. Activity is from Agent Review. Limits are 1000 review and application rows, 2000 event rows, 500 cloud review rows and 150 recent Gmail leads. Run node --test tests/access.test.cjs before release.
