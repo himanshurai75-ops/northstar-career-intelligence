@@ -34,7 +34,8 @@ function applicationStudio(d){
   if(dirty&&!confirm('Switch roles and discard unsaved edits?')){choices();return}
   dirty=false;studioId=choose.value;studioTab='Resume';el('flash').textContent='';render()
  }
- const job=all.find(r=>r.id===studioId)||all.find(r=>d.docs.some(x=>x.id===r.id))||d.saved[0]||all[0]
+ const job=all.find(r=>r.id===studioId)||all.find(r=>d.docs.some(x=>x.id===r.id))||d.saved[0]||NorthstarKit.prioritize(d.jobs,d.settings.Profile)[0]||all[0]
+ if(job&&!groups[studioGroup].some(r=>r.id===job.id)){filter.value=studioGroup='All roles'}
  if(!job){put(root,'p','No roles yet. Start from the job feed.');return}
  studioId=job.id;choices()
  const saved=d.docs.filter(r=>r.id===job.id)
@@ -223,7 +224,7 @@ function applicationStudio(d){
 
 const filters=new Map()
 function sourceFilters(rows){
- const state=filters.get(page)||{}
+ const state=filters.get(page)||{focus:page==='jobs'?'Profile focus':''}
  filters.set(page,state)
  const group=put(list,'article');group.className='kitrow'
  function select(key,title,options){
@@ -235,6 +236,10 @@ function sourceFilters(rows){
   box.onchange=()=>{state[key]=box.value;limit=data.settings.Board.rows;render()}
  }
  const unique=k=>[...new Set(rows.map(x=>x[k]).filter(Boolean))].sort()
+ if(page==='jobs'){
+  select('focus','All leads',['Profile focus'])
+  if(state.focus)rows=NorthstarKit.prioritize(rows,data.settings.Profile).filter(x=>x.priority>0)
+ }
  select('source','All sources',unique('source'))
  if(page==='applications'){
   select('status','All stages',unique('status'))
@@ -243,7 +248,7 @@ function sourceFilters(rows){
   select('window','Publication date',['Last 24 hours','Last 72 hours','Unknown'])
   select('score','All scores',['60+','80+','85+','Unscored'])
  }
- button(group,'Clear filters',()=>{filters.delete(page);el('search').value='';render()})
+ button(group,'Clear filters',()=>{filters.set(page,{});el('search').value='';render()})
  const today=new Date(Date.now()+19800000).toISOString().slice(0,10)
  return rows.filter(r=>{
   if(state.source&&r.source!==state.source||state.status&&r.status!==state.status)return false

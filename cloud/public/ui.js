@@ -227,12 +227,14 @@ function render(){
  const d=data,j=d.jobs
  const posts=j.filter(x=>/linkedin\.com\/(posts|feed)/i.test(x.url))
  const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
- const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Review leads · Check the original listing for eligibility and closing date.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
+ const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(page==='overview'){
   const box=put(list,'article');put(box,'small','WORKSPACE')
   for(const k of ['jobs','saved','applications','requests'])button(box,labels[k]+' · '+d[k].length,()=>location.hash=k)
   put(box,'p','Last event · '+(d.activity[0]?.date||'Unknown')+' IST')
+  const due=d.applications.filter(r=>r.follow&&r.follow<=new Date(Date.now()+19800000).toISOString().slice(0,10)&&!['Rejected','Accepted','Withdrawn'].includes(r.status))
+  if(due.length)button(box,'Follow-ups due · '+due.length,()=>{filters.set('applications',{due:'Due now'});location.hash='applications'})
   put(list,'h2','Recent activity')
  }
  if(page==='careerflow')button(list,'Export applications CSV',()=>download('Applications.csv',[['Company','Role','Stage','Date','URL'],...d.applications.map(x=>[x.company,x.title,x.status,x.date,x.url])].map(row=>row.map(v=>'"'+String(v||'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')))
@@ -279,12 +281,14 @@ function render(){
  el('count').textContent=rows.length+' records · IST'
  el('count').hidden=['profile','preferences','settings','connections'].includes(page)
  el('search').hidden=el('count').hidden||page==='apify'
+ if(!rows.length&&!el('count').hidden)put(list,'p','No matching records in this view.')
  for(const r of rows.slice(0,limit)){
   const box=put(list,'article')
   put(box,'small',[r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
   put(box,'h2',r.title)
   put(box,'strong',[r.company,r.place,r.source].filter(Boolean).join(' · '))
   if(r.published)put(box,'p','Date evidence · '+r.published)
+  if(r.why)put(box,'p','Profile signals · '+r.why)
   if(r.detail)put(box,'p',r.detail)
   if(r.follow)put(box,'p','Follow up · '+r.follow)
   if(r.jd){const details=put(box,'details');put(details,'summary','Job description');put(details,'p',r.jd)}
@@ -305,7 +309,14 @@ function render(){
    else button(box,'Remove shortlist',()=>save(r,'Restore'))
    link(box,'Apply ↗',r.apply||r.url)
    button(box,'Already applied',()=>save(r,'Applied'))
-   button(box,'Dismiss',()=>save(r,'Dismiss'))
+   button(box,'Dismiss',()=>{
+    modal('Dismiss this listing')
+    put(editor,'p',r.title)
+    const reason=put(editor,'select');reason.setAttribute('aria-label','Reason')
+    for(const option of ['Not relevant','Role or seniority','Industry','Salary','Location','Work arrangement','Duplicate','Other'])put(reason,'option',option)
+    const notes=put(editor,'textarea');notes.placeholder='Optional feedback';notes.maxLength=600
+    button(editor,'Confirm dismissal',()=>save(r,'Dismiss',[reason.value,notes.value.trim()].filter(Boolean).join(' · ')),true)
+   })
    button(box,'Expired',()=>save(r,'Expired'))
    button(box,'Verify vacancy',()=>request('05',r))
   }

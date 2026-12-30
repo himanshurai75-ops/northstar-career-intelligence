@@ -16,3 +16,10 @@ test('evidence and Word export preserve source and escape text',()=>{
  }
  assert.throws(()=>kit.email('a@example.org\nBcc: b@example.org','Role','Text',{}))
 })
+test('focus honours exclusions while keeping all raw leads',()=>{
+ const rows=[{title:'Software Engineer',score:95},{title:'Head of Operations',company:'Healthcare'}]
+ const out=kit.prioritize(rows,{roles:'Head of Operations',industries:'Healthcare',exclude:'Engineering'})
+ assert.equal(out[0].title,'Head of Operations')
+ assert.equal(out[1].priority,0)
+ assert.equal(rows[0].priority,undefined)
+})
