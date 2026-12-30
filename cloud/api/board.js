@@ -76,7 +76,7 @@ function journal(data,rows){
   const job=records.get(id)
   if(!job)continue
   if(moves.includes(action)){
-   data.versions[id]=event;states.set(id,{action,date,applied:action==='Applied'?date:states.get(id)?.applied})
+   data.versions[id]=event;states.set(id,{action,date,title,company,applied:action==='Applied'?date:states.get(id)?.applied})
    data.history.unshift({title,company,status:action,date,detail:note,url:job.url})
   }
   if(drafts.includes(action))data.versions[id+action]=event
@@ -90,8 +90,8 @@ function journal(data,rows){
    continue
   }
   else if(stages.includes(action))data.applications.unshift({...job,status:action,cloud:true,date:s.applied||s.date,detail:'Updated '+s.date+' IST'})
-  else if(action==='Shortlist')data.saved.push({...job,status:'Shortlisted'})
-  else if(action==='Dismiss'||action==='Expired')data.archive.push({...job,status:action})
+  else if(action==='Shortlist')data.saved.unshift({...job,status:'Shortlisted',date:s.date})
+  else if(action==='Dismiss'||action==='Expired')data.archive.unshift({...job,title:s.title||job.title,company:s.company||job.company,date:s.date,status:action==='Dismiss'?'Dismissed':action})
   else data.jobs.push(job)
  }
  data.captures=data.jobs.filter(x=>x.status==='Apify')
@@ -139,6 +139,7 @@ function board(ranges){
  const skip=new Set(apps.map(r=>link(r[7])).filter(Boolean))
  const jobs=[]
  function add(r){
+  r.title=String(r.title||'').trim()
   r.url=link(r.url)
   const k=pair(r.company,r.title)
   if(!r.title||!r.url||skip.has(r.url)||omit.has(k))return

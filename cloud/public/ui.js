@@ -215,7 +215,8 @@ function render(){
  }
  const needle=el('search').value.toLowerCase().trim(),rows=sources[page].filter(r=>Object.values(r).join(' ').toLowerCase().includes(needle))
  el('count').textContent=rows.length+' records · IST'
- el('count').hidden=el('search').hidden=['profile','preferences','settings','apify'].includes(page)
+ el('count').hidden=['profile','preferences','settings','connections'].includes(page)
+ el('search').hidden=el('count').hidden||page==='apify'
  for(const r of rows.slice(0,limit)){
   const box=put(list,'article')
   put(box,'small',[r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
