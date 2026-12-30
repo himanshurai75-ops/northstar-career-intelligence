@@ -27,3 +27,5 @@ form [role=alert]{color:#943817}
 @media(max-width:580px){.fields{grid-template-columns:1fr}header{padding-inline:6px}header img{width:23px;height:23px}}
 
 article>label{display:block;margin:14px 0 4px;font-weight:600}article>label select{max-width:345px;display:block}#flash{z-index:2;overflow-wrap:anywhere}#flash button{padding:6px;margin:3px}
+
+.resume{border:1px solid #b7dcd5;background:#f4fbf9;border-radius:12px;padding:16px;margin:16px 0}.resume h3{margin:0}.resume input[type=file]{width:100%;padding:9px}.resume textarea{min-height:130px;font-size:15px}.resume input::file-selector-button{background:#076960;color:white;border:0;padding:10px;border-radius:7px;cursor:pointer}.resume [role=status]{font-size:14px;font-weight:600;color:#075f5e}

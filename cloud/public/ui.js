@@ -84,7 +84,7 @@ function studio(job,type){
  const about=job.status==='Expired'?'I noticed the '+role+' opening has closed. Would you be open to a conversation about similar roles in your team?':job.status==='Applied'?'I applied for '+role+'. May I share a brief 30-day plan for the team?':'I’m interested in '+role+'. Could you confirm whether the opening is active and who is leading the search?'
  put(editor,'p','Edit the draft or request a tailored version. Verify details before using it. Nothing is sent.')
  const n=put(editor,'textarea');n.rows=12;n.maxLength=28000;n.setAttribute('aria-label','Draft text')
- n.value=prior?.detail||(type==='Outreach'?'Hello,\n\n'+about+'\n\nThank you.':type==='Cover letter'?'Dear Hiring Team,\n\nI am applying for '+role+'.\n\n[Connect your strongest verified achievement to the role.]\n\nI would welcome a discussion about your priorities for the first 90 days.\n\nRegards,\n[Name]':'[Name and contact details]\n'+role+'\n\nSUMMARY\n\nSELECTED ACHIEVEMENTS\n\nEXPERIENCE\n\nSKILLS\n\nEDUCATION')
+ n.value=prior?.detail||(type==='Resume'&&data.settings.Profile.resumeText)||(type==='Outreach'?'Hello,\n\n'+about+'\n\nThank you.':type==='Cover letter'?'Dear Hiring Team,\n\nI am applying for '+role+'.\n\n[Connect your strongest verified achievement to the role.]\n\nI would welcome a discussion about your priorities for the first 90 days.\n\nRegards,\n[Name]':'[Name and contact details]\n'+role+'\n\nSUMMARY\n\nSELECTED ACHIEVEMENTS\n\nEXPERIENCE\n\nSKILLS\n\nEDUCATION')
  const file=(job.company||job.title.slice(0,45))+' - '+type+'.txt'
  button(editor,'Save draft',()=>save(job,type,n.value),true)
  button(editor,'Download',()=>download(file,n.value))
@@ -92,6 +92,55 @@ function studio(job,type){
  button(editor,'Print / PDF',()=>{print.textContent=n.value;window.print()})
  button(editor,'Request '+(type==='Outreach'?'Networker':'Resume Tailor'),()=>request(type==='Outreach'?'09':'08',job))
 }
+function resumePanel(form,values,view){
+ const panel=document.createElement('section');panel.className='resume';form.prepend(panel)
+ put(panel,'h3','Attached résumé')
+ if(view){
+  put(panel,'p',values.resumeName||'No résumé attached')
+  if(values.resumeText)button(panel,'Download saved text',()=>download('Resume.txt',values.resumeText)).type='button'
+  return
+ }
+ put(panel,'p','Choose a text-based PDF, DOCX or TXT file up to 5 MB. Parsing happens in this browser. Save profile stores reviewed text and the filename in your private workbook. The original stays on this device.')
+ const file=put(panel,'input');file.type='file';file.accept='.pdf,.docx,.txt';file.setAttribute('aria-label','Attach résumé')
+ const status=put(panel,'p',values.resumeName||'No résumé attached');status.setAttribute('role','status')
+ const area=put(panel,'textarea');area.rows=9;area.value=values.resumeText;area.placeholder='Or paste résumé text here';area.setAttribute('aria-label','Résumé text')
+ const compare=put(panel,'div')
+ const control=(p,t,fn)=>{const b=button(p,t,fn);b.type='button';return b}
+ let revision=0
+ area.oninput=()=>{revision++;compare.replaceChildren();dirty=true;values.resumeText=area.value;values.resumeName=area.value?(values.resumeName||'Pasted résumé'):'';status.textContent=area.value.length+' / 20000 characters'}
+ async function parse(source){
+  const ticket=++revision
+  compare.replaceChildren()
+  status.textContent='Reading résumé…'
+  try{
+   const parser=await import('/resume.mjs')
+   const text=source?await parser.readResume(source):area.value.trim()
+   if(ticket!==revision||!panel.isConnected)return
+   if(text.length<30)throw Error('Add at least 30 characters of résumé text.')
+   area.value=values.resumeText=text;values.resumeName=source?source.name:(values.resumeName||'Pasted résumé');dirty=true
+   const found=parser.parseResume(text)
+   status.textContent=values.resumeName+' · '+text.length+' characters'+(text.length>20000?' · Shorten to 20,000 before saving.':' · Review before saving.')
+   const titles={name:'Name',headline:'Headline',city:'Home city',email:'Email',phone:'Phone',experience:'Years of experience',leadership:'Years in leadership',skills:'Skills'}
+   const keys=Object.keys(found).filter(k=>String(values[k])!==String(found[k]))
+   if(!keys.length){put(compare,'p','No differing fields detected. Review the text and edit your profile below.');return}
+   put(compare,'strong','Select changes to apply')
+   const checks=[]
+   for(const k of keys){
+    const label=put(compare,'label',titles[k]+' · '+found[k]);label.className='check'
+    const c=put(label,'input');c.type='checkbox';label.prepend(c);checks.push([c,k])
+   }
+   control(compare,'Use selected fields',()=>{
+    let count=0
+    for(const [c,k] of checks)if(c.checked){const n=form.elements.namedItem(k);n.value=found[k];n.dispatchEvent(new Event('input'));count++}
+    status.textContent=count+' fields updated. Review the form, then choose Save profile.'
+   })
+  }catch(e){if(ticket===revision)status.textContent='Could not parse this résumé. '+(e.message?.startsWith('Add at least')?e.message:'Try a text PDF, DOCX or paste the text below.')}
+ }
+ file.onchange=()=>{if(file.files[0])parse(file.files[0])}
+ control(panel,'Parse résumé text',()=>parse())
+ control(panel,'Remove from profile',()=>{file.value='';area.value='';area.oninput();status.textContent='Removed from this form. Save to update the current profile. Earlier workbook versions remain.'})
+}
+
 let dirty=false
 function configPanel(kind){
  const view=page==='profile',cfg=data.settings[kind],box=put(list,'article')
@@ -120,13 +169,14 @@ function configPanel(kind){
   n.oninput=()=>{values[key]=typeof val==='number'?Number(n.value):typeof val==='boolean'?n.checked:n.value.trim().replace(/[\r\n]+/g,', ');dirty=true}
  }
  if(kind==='Profile'){
-  field('name','Full name');field('city','Home city');field('headline','Professional headline','long')
+  resumePanel(form,values,view)
+  field('name','Full name');field('city','Home city');field('email','Contact email');field('phone','Phone');field('headline','Professional headline','long')
   field('experience','Years of experience');field('leadership','Years in leadership')
   field('minimum','Minimum pay (₹ LPA)');field('target','Target pay (₹ LPA)')
   field('mode','Work arrangement',['Any','Prefer remote or hybrid','Remote only','Hybrid only','On-site only'])
   for(const [k,l] of Object.entries({roles:'Target roles',industries:'Preferred industries',locations:'Preferred locations',skills:'Skills',exclude:'Exclude from search'}))field(k,l,'long')
   if(view){button(box,'Edit profile details',()=>location.hash='preferences',true);return}
-  put(form,'p','Use commas between items. The supervisor reads saved preferences on its next run. Your résumé stays unchanged.')
+  put(form,'p','Use commas between items. The supervisor reads saved preferences on its next run. Contact details are for drafts only. Your sign-in and alert recipient stay unchanged.')
  }else if(kind==='Sources'){
   const names={"gmail":"Gmail job alerts","linkedin":"LinkedIn Jobs","naukri":"Naukri","indeed":"Indeed","iimjobs":"iimjobs","glassdoor":"Glassdoor","posts":"Public LinkedIn hiring posts","employers":"Employer career pages and ATS","other":"Other boards and executive search"}
   put(controls,'small','Gmail intake · 07:15 / 12:15 / 17:15 / 22:15 IST').className='wide'
@@ -160,6 +210,7 @@ function configPanel(kind){
  if(!data.edit){controls.inert=true;form.querySelectorAll('input,select,textarea').forEach(n=>n.disabled=true);error.textContent='Enable editing with Google above to make changes.'}
  form.onsubmit=async e=>{
   e.preventDefault()
+  if(kind==='Profile'&&(values.resumeText.length>20000||JSON.stringify(values).length>28000)){error.textContent='Shorten the résumé to 20,000 characters or less before saving.';return}
   if(kind==='Profile'&&(values.leadership>values.experience||values.minimum>values.target)){error.textContent='Check leadership years and the salary range.';return}
   if(kind==='Apify'&&values.enabled&&(!values.sources.length||!values.cap)){error.textContent='Choose a source and positive budget, or switch off scans.';return}
   submit.disabled=true

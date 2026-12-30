@@ -29,16 +29,18 @@ const stages=['Applied','Screening','Interview','On Hold','Offer','Rejected','Wi
 const moves=['Shortlist',...stages,'Dismiss','Expired','Restore']
 const drafts=['Resume','Cover letter','Outreach']
 const channels=['LinkedIn jobs','Hiring posts','iimjobs','Indeed','India feed']
-const defaults={Sources:{"gmail":true,"linkedin":true,"naukri":true,"indeed":true,"iimjobs":true,"glassdoor":true,"posts":true,"employers":true,"other":true},Profile:{name:'',headline:'',city:'',experience:0,leadership:0,roles:'',industries:'',locations:'',mode:'Any',minimum:0,target:0,exclude:'',skills:''},Board:{email:true,threshold:85,hours:72,rows:24},Apify:{enabled:true,cap:4,sources:channels,show:true}}
+const defaults={Sources:{"gmail":true,"linkedin":true,"naukri":true,"indeed":true,"iimjobs":true,"glassdoor":true,"posts":true,"employers":true,"other":true},Profile:{resumeName:'',resumeText:'',email:'',phone:'',name:'',headline:'',city:'',experience:0,leadership:0,roles:'',industries:'',locations:'',mode:'Any',minimum:0,target:0,exclude:'',skills:''},Board:{email:true,threshold:85,hours:72,rows:24},Apify:{enabled:true,cap:4,sources:channels,show:true}}
 const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max
 function validateConfig(action,note){
  try{
   const v=JSON.parse(note),base=defaults[action]
+  if(action==='Profile'&&v&&typeof v==='object')for(const k of ['resumeName','resumeText','email','phone'])if(!Object.hasOwn(v,k))v[k]=''
   if(!v||!Object.hasOwn(defaults,action)||Object.keys(v).length!==Object.keys(base).length||Object.keys(base).some(k=>!Object.hasOwn(v,k)||typeof v[k]!==typeof base[k]))return
   if(action==='Sources')return v
   if(action==='Profile'){
    if(!['Any','Prefer remote or hybrid','Remote only','Hybrid only','On-site only'].includes(v.mode)||!int(v.experience,0,80)||!int(v.leadership,0,v.experience)||!int(v.minimum,0,9999)||!int(v.target,v.minimum,9999))return
-   for(const k in v)if(typeof v[k]==='string'&&(v[k].length>600||/[\x00-\x1f]/.test(v[k])))return
+   if(v.resumeText.length>20000||v.resumeText.includes('\x00'))return
+   for(const k in v)if(k!=='resumeText'&&typeof v[k]==='string'&&(v[k].length>600||/[\x00-\x1f]/.test(v[k])))return
    if(!v.name.trim()||!v.roles.trim())return
   }else if(action==='Board'){
    if(!int(v.threshold,85,100)||![24,48,72].includes(v.hours)||![12,24,48].includes(v.rows))return

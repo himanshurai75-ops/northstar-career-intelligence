@@ -1,0 +1,16 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+test('resume parser extracts evidence without changing preferences',async()=>{
+ const {parseResume,readResume}=await import('../public/resume.mjs')
+ const raw='Example Candidate\nOperations Director\nLucknow | example@example.org\n26 years experience, 17 years in leadership\nSKILLS\nService delivery | Workforce management\nEDUCATION\nExample College'
+ const text=await readResume(new File([raw],'Test.txt'))
+ const v=parseResume(text)
+ assert.equal(v.name,'Example Candidate')
+ assert.equal(v.experience,26)
+ assert.equal(v.leadership,17)
+ assert.equal(v.city,'Lucknow')
+ assert.equal(v.email,'example@example.org')
+ assert.equal(v.skills,'Service delivery, Workforce management')
+ assert.equal(v.minimum,undefined)
+ await assert.rejects(readResume(new File(['bad'],'blank.txt')))
+ await assert.rejects(readResume(new File(['bad'],'example.exe')))
+})
