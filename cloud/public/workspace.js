@@ -12,6 +12,7 @@ function applicationStudio(d){
  const picker=put(root,'article')
  const groups={'All roles':[...d.saved,...d.jobs,...d.applications,...d.archive],'Shortlisted':d.saved,'Job feed':d.jobs,'Applications':d.applications,'Archived':d.archive,'With drafts':d.docs}
  const all=[...new Map(groups['All roles'].map(r=>[r.id,r])).values()]
+ button(picker,'Add job or post',()=>{if(!dirty)manualLead();else el('flash').textContent='Save your edits before adding another role.'})
  const menu=put(picker,'div');menu.className='kitrow'
  const filter=put(menu,'select');filter.setAttribute('aria-label','Role group')
  for(const group of Object.keys(groups))put(filter,'option',group)
@@ -23,9 +24,9 @@ function applicationStudio(d){
   const ids=new Set(groups[filter.value].map(r=>r.id))
   const rows=all.filter(r=>ids.has(r.id)&&[r.title,r.company,r.place].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
   choose.replaceChildren();put(choose,'option',rows.length?'Select a role':'No matching roles').value=''
-  for(const r of rows)put(choose,'option',[r.company,r.title,r.place].filter(Boolean).join(' · ').slice(0,155)).value=r.id
+  for(const r of rows.slice(0,250).concat(rows.slice(250).filter(x=>x.id===studioId)))put(choose,'option',[r.company,r.title,r.place].filter(Boolean).join(' · ').slice(0,155)).value=r.id
   if(rows.some(x=>x.id===studioId))choose.value=studioId
-  hint.textContent=rows.length+' roles · Select to open'
+  hint.textContent=rows.length+(rows.length>250?' roles · Showing first 250. Search to narrow results.':' roles · Select to open')
  }
  query.oninput=choices;filter.onchange=()=>{studioGroup=filter.value;choices()}
  choose.onchange=()=>{
@@ -43,7 +44,7 @@ function applicationStudio(d){
  const title=put(picker,'h2',prior.role||job.title)
  put(picker,'p',[job.company,job.place,job.status].filter(Boolean).join(' · '))
  if(job.url)link(picker,'Original listing ↗',job.url)
- const closed=d.archive.some(r=>r.id===job.id),applied=d.applications.some(r=>r.id===job.id)
+ const closed=d.archive.some(r=>r.id===job.id),tracked=d.applications.some(r=>r.id===job.id),applied=tracked&&!['Interested','To Apply','Recruiter Contacted'].includes(job.status)
  const info=put(picker,'details');put(info,'summary','Role, stage, contact and follow-up')
  const meta=put(info,'div');meta.className='fields'
  function field(label,key,initial,type='text',opts){
@@ -57,8 +58,8 @@ function applicationStudio(d){
  }
  const role=field('Target role','role',job.title.slice(0,180))
  const org=field('Company','company',job.company==='Company unconfirmed'?'':job.company||'')
- const originalStage=closed?'Expired':applied?job.status:d.saved.some(r=>r.id===job.id)?'Shortlist':'Review'
- const stage=field('Stage','stage',originalStage,'text',[...new Set([originalStage,...(applied?d.stages:closed?['Restore']:['Shortlist','Applied','Expired'])])])
+ const originalStage=closed?'Expired':tracked?job.status:d.saved.some(r=>r.id===job.id)?'Shortlist':'Review'
+ const stage=field('Stage','stage',originalStage,'text',[...new Set([originalStage,...(tracked?d.stages:closed?['Restore']:['Shortlist','Interested','To Apply','Recruiter Contacted','Applied','Expired'])])])
  stage.value=originalStage
  const date=field('Applied on','applied',applied?job.date?.slice(0,10)||'':'','date')
  const follow=field('Follow up on','follow','','date')
@@ -218,4 +219,85 @@ function applicationStudio(d){
   b.disabled=pending||(closed&&id!=='09')
  }
  for(const r of d.requests.filter(r=>r.jobId===job.id)){put(agents,'strong',r.title+' · '+r.status);put(agents,'p',r.detail)}
+}
+
+const filters=new Map()
+function sourceFilters(rows){
+ const state=filters.get(page)||{}
+ filters.set(page,state)
+ const group=put(list,'article');group.className='kitrow'
+ function select(key,title,options){
+  const box=put(group,'select');box.setAttribute('aria-label',title)
+  put(box,'option',title).value=''
+  for(const name of options)put(box,'option',name)
+  box.value=state[key]||''
+  if(box.selectedIndex<0){state[key]='';box.selectedIndex=0}
+  box.onchange=()=>{state[key]=box.value;limit=data.settings.Board.rows;render()}
+ }
+ const unique=k=>[...new Set(rows.map(x=>x[k]).filter(Boolean))].sort()
+ select('source','All sources',unique('source'))
+ if(page==='applications'){
+  select('status','All stages',unique('status'))
+  select('due','All follow-ups',['Due now','Upcoming','No date'])
+ }else{
+  select('window','Publication date',['Last 24 hours','Last 72 hours','Unknown'])
+  select('score','All scores',['60+','80+','85+','Unscored'])
+ }
+ button(group,'Clear filters',()=>{filters.delete(page);el('search').value='';render()})
+ const today=new Date(Date.now()+19800000).toISOString().slice(0,10)
+ return rows.filter(r=>{
+  if(state.source&&r.source!==state.source||state.status&&r.status!==state.status)return false
+  if(state.due&&state.due!==(!r.follow?'No date':r.follow<=today?'Due now':'Upcoming'))return false
+  if(state.score&&(state.score==='Unscored'?!!r.score:!(parseFloat(r.score)>=parseInt(state.score))))return false
+  if(state.window){
+   const s=r.published||''
+   const t=/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$/.test(s)?Date.parse(s.replace(' ','T')+'+05:30'):/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN
+   if(state.window==='Unknown')return !Number.isFinite(t)
+   if(!Number.isFinite(t)||t>Date.now()||Date.now()-t>(state.window.includes('24')?24:72)*3600000)return false
+  }
+  return true
+ })
+}
+function manualLead(){
+ modal('Add a job or hiring post')
+ const url=put(editor,'input');url.type='url';url.placeholder='Original HTTPS listing link';url.setAttribute('aria-label','Original listing URL');url.maxLength=1800
+ const role=put(editor,'input');role.placeholder='Role';role.maxLength=300;role.setAttribute('aria-label','Role')
+ const org=put(editor,'input');org.placeholder='Company';org.maxLength=160;org.setAttribute('aria-label','Company')
+ const jd=put(editor,'textarea');jd.placeholder='Paste the job description or hiring post';jd.maxLength=24000;jd.setAttribute('aria-label','Description')
+ const msg=put(editor,'p')
+ const submit=button(editor,'Save and open Studio',async()=>{
+  if(!data.edit){msg.textContent='Enable editing first.';return}
+  let link
+  try{link=new URL(url.value.trim());if(link.protocol!=='https:'||link.username||link.password)throw Error()}catch{msg.textContent='Enter the original HTTPS link.';return}
+  const existing=[...data.jobs,...data.applications,...data.archive,...data.saved].find(r=>r.url===link.href)
+  if(existing){dialog.close();launchStudio(existing);return}
+  if(!role.value.trim()){msg.textContent='Enter the job title.';return}
+  submit.disabled=true
+  try{
+   const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:crypto.randomUUID(),action:'Manual lead',title:role.value,company:org.value,url:link.href,note:jd.value})})
+   if(!r.ok)throw Error()
+   await load()
+   const job=data.jobs.find(r=>r.url===link.href)
+   if(!job)throw Error()
+   dialog.close();launchStudio(job)
+  }catch{msg.textContent='Could not verify the save. Refresh and check for an existing listing.'}finally{submit.disabled=false}
+ },true)
+}
+function buildSearch(profile,posts){
+ const box=put(list,'article');put(box,'h2',posts?'Find hiring posts':'Build a job search')
+ const roles=put(box,'select');roles.setAttribute('aria-label','Preferred role')
+ for(const role of profile.roles.split(',').map(x=>x.trim()).filter(Boolean))put(roles,'option',role)
+ const place=put(box,'select');place.setAttribute('aria-label','Preferred location')
+ for(const city of ['India',...profile.locations.split(',').map(x=>x.trim()).filter(Boolean)])put(place,'option',city)
+ const q=put(box,'input');q.setAttribute('aria-label','Search terms');q.type='search'
+ const links=put(box,'div')
+ function update(){
+  links.replaceChildren()
+  const term=encodeURIComponent(q.value.trim()),city=encodeURIComponent(place.value)
+  link(links,posts?'LinkedIn posts ↗':'LinkedIn Jobs ↗',posts?'https://www.linkedin.com/search/results/content/?keywords='+term+'%20'+city:'https://www.linkedin.com/jobs/search/?keywords='+term+'&location='+city)
+  if(!posts)link(links,'Indeed ↗','https://in.indeed.com/jobs?q='+term+'&l='+city)
+  button(links,'Copy search',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(q.value+' '+place.value);b.textContent='Copied'}catch{q.select()}})
+ }
+ roles.onchange=()=>{q.value=(posts?'("hiring" OR "join my team" OR "we are looking") ':'')+roles.value;update()}
+ q.oninput=place.onchange=update;roles.onchange()
 }

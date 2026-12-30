@@ -25,7 +25,7 @@ const sections=[
 const link=s=>{try{let u=new URL(s);if(u.protocol==='https:'&&!u.username&&!u.password)return u.href}catch{}return ''}
 const header=["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"]
 const agents=['Supervisor','Profile Intelligence','Career Strategist','Personal Branding','Job Hunter','Vacancy Verifier','Matching Analyst','Company Researcher','Resume Tailor','Networker','WIN Strategist','Interview Coach','Salary Negotiator','Board Manager','Application Tracker','Quality & Learning']
-const stages=['Applied','Screening','Interview','On Hold','Offer','Rejected','Withdrawn','Accepted']
+const stages=['Applied','Interested','To Apply','Recruiter Contacted','Screening','Interview','Final Round','On Hold','Offer','Rejected','Withdrawn','Accepted']
 const moves=['Shortlist',...stages,'Dismiss','Expired','Restore']
 const drafts=['Resume','Cover letter','Outreach','Job description','Studio details']
 const channels=['LinkedIn jobs','Hiring posts','iimjobs','Indeed','India feed']
@@ -77,6 +77,7 @@ function journal(data,rows){
   if(!records.has(id)&&link(url)&&hash(url)===id)records.set(id,{id,company,title,url,date,status:'Saved lead'})
   const job=records.get(id)
   if(!job)continue
+  if(action==='Manual lead'){job.jd=note;job.source='Manual';job.status='Review';continue}
   if(moves.includes(action)){
    data.versions[id]=event;states.set(id,{action,date,title,company,applied:action==='Applied'?date:states.get(id)?.applied})
    data.history.unshift({title,company,status:action,date,detail:note,url:job.url})
@@ -102,7 +103,7 @@ function journal(data,rows){
    if(job.applied)job.date=job.applied
    continue
   }
-  else if(stages.includes(action))data.applications.unshift({...job,status:action,cloud:true,date:job.applied||s.applied||s.date,detail:'Updated '+s.date+' IST'})
+  else if(stages.includes(action))data.applications.unshift({...job,status:action,cloud:true,date:job.applied||s.applied||(['Interested','To Apply','Recruiter Contacted'].includes(action)?'':s.date),detail:'Updated '+s.date+' IST'})
   else if(action==='Shortlist')data.saved.unshift({...job,status:'Shortlisted',date:s.date})
   else if(action==='Dismiss'||action==='Expired')data.archive.unshift({...job,title:s.title||job.title,company:s.company||job.company,date:s.date,status:action==='Dismiss'?'Dismissed':action})
   else data.jobs.push(job)
@@ -120,6 +121,13 @@ function journal(data,rows){
 function prepare(input,ctx,rows){
  const {id,action,event,note='',agent='',version=''}=input||{}
  if(typeof event!=='string'||!/^[-a-z0-9]{36}$/i.test(event)||typeof note!=='string'||note.length>28000)return
+ if(action==='Manual lead'){
+  const {url,title,company=''}=input
+  if(typeof url!=='string'||!link(url)||url.length>1800||typeof title!=='string'||!title.trim()||title.length>300||typeof company!=='string'||company.length>160)return
+  const key=hash(link(url))
+  if(ctx.records.has(key)||rows.some(r=>r[1]===event))return {conflict:true}
+  return {row:[new Date(Date.now()+19800000).toISOString().slice(0,19).replace('T',' '),event,key,action,company.trim(),title.trim(),link(url),note,'']}
+ }
  const job=ctx.records.get(id)
  if(typeof action!=='string')return
  if(Object.hasOwn(defaults,action)){
@@ -130,7 +138,7 @@ function prepare(input,ctx,rows){
  const old=rows.find(r=>r[1]===event)
  if(old)return old[2]===id&&old[3]===action?{duplicate:true}:null
  if(moves.includes(action)&&ctx.original.has(id)&&!stages.includes(action))return
- if(stages.includes(action)&&action!=='Applied'&&!ctx.data.applications.some(r=>r.id===id))return
+ if(stages.includes(action)&&!['Applied','Interested','To Apply','Recruiter Contacted'].includes(action)&&!ctx.data.applications.some(r=>r.id===id))return
  if(drafts.includes(action)&&!note.trim())return
  const prev=rows.slice(1).reverse().find(r=>r[2]===id&&(moves.includes(action)?moves.includes(r[3]):r[3]===action))
  if(action!=='Request'&&version!==(prev?.[1]||''))return {conflict:true}
@@ -140,7 +148,7 @@ function prepare(input,ctx,rows){
 }
 
 function board(ranges){
- const [posts,apify,stats,outreach]=ranges.slice(sections.length+1).map(x=>x.values||[])
+ const [posts,apify,stats,outreach,shared=[],schedule=[],history=[],local=[]]=ranges.slice(sections.length+1).map(x=>x.values||[])
  const [review,events,apps,cloud,mail,hidden]=sections.map(([, ,first,last,col],i)=>{
   const [head,...rows]=ranges[i].values
   if(head[0]!==first||head[col]!==last)throw Error('Schema')
@@ -150,12 +158,25 @@ function board(ranges){
  const pair=(c,t)=>clean(c)+'|'+clean(t)
  const omit=new Set([...hidden.map(r=>pair(r[1],r[2])),...apps.map(r=>pair(r[0],r[1]))])
  const skip=new Set(apps.map(r=>link(r[7])).filter(Boolean))
+ if(shared.length&&(shared[0][0]!=='Seen IST'||shared[0][7]!=='Listing URL'))throw Error('Lead headers')
+ const meta=new Map()
+ for(const r of shared.slice(1)){
+  const url=link(r[7])
+  if(!url)continue
+  if(/^(?:Archive|No longer listed|Closed|Expired|Dismissed|Applied|Withdrawn|On Hold|Rejected)$/i.test(r[5])){skip.add(url);continue}
+  if(!meta.has(url))meta.set(url,r)
+ }
  const jobs=[]
  function add(r){
   r.title=String(r.title||'').trim()
   r.url=link(r.url)
   const k=pair(r.company,r.title)
   if(!r.title||!r.url||skip.has(r.url)||omit.has(k))return
+  const m=meta.get(r.url)
+  if(m){
+   r.score=r.score||m[6]||''
+   r.channel=m[9];r.source=r.source||m[1];r.published=m[8];r.company=r.company||m[3];r.place=r.place||m[4]
+  }
   skip.add(r.url);jobs.push(r)
  }
  for(const r of review)if(!/outside window|run|exclu|closed|applied|expired|dismiss|reject|archiv/i.test(r[1]))add({title:r[3],company:r[2],place:r[4],status:r[1],detail:r[6],url:r[7],date:r[0],score:r[5],source:r[9],jd:r[17],apply:link(r[11])})
@@ -163,7 +184,11 @@ function board(ranges){
  for(const r of mail)add({title:r[2],company:r[3],place:r[4],url:r[5],date:r[0],jd:r[6]||'',detail:r[7]||'',status:'Email lead'})
  for(const r of posts.slice(1))add({title:String(r[4]||'').slice(0,100),source:'LinkedIn post',status:'Hiring signal',jd:r[4],detail:[r[1],r[4]].join(' · '),url:r[2]})
  for(const r of apify.slice(1))add({title:r[2],company:r[3],place:r[4],source:r[0],status:'Apify',url:r[5],date:r[6]||r[7]})
- return {metrics:stats.slice(1).filter(r=>r[0]).map(r=>({title:r[0],detail:'Today '+r[1]+' · Yesterday '+r[2]+' · Week '+r[3]})),pipeline:outreach.slice(1).filter(r=>r[1]).map(r=>({title:r[1],company:r[0],detail:'Contact saved '+r[2]+' · Draft saved '+r[3]+' · Contacted '+r[4]})),jobs:jobs.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)),
+ for(const r of meta.values())add({title:r[2],company:r[3],place:r[4],source:r[1],status:r[9]==='Gmail'?'Email lead':r[9]==='Apify'?'Apify':r[9]==='Employer'?'Listed':'Review',date:r[0],url:r[7]})
+ return {schedule:schedule.slice(1).filter(r=>r[0]).map(r=>({title:r[0],status:r[4],date:r[9]||r[3],detail:[r[1],r[2],r[7],r[6]?'Next '+r[6]:''].filter(Boolean).join(' · ')})),
+ revisions:history.slice(1).filter(r=>r[2]).map(r=>({title:r[2],company:r[1],date:r[0],status:r[3],detail:'Desktop revision '+r[4]})),
+ desktop:local.slice(1).filter(r=>r[0]).map(r=>({date:r[0],title:r[1],status:r[2],detail:r[3]})),
+ metrics:stats.slice(1).filter(r=>r[0]).map(r=>({title:r[0],detail:'Today '+r[1]+' · Yesterday '+r[2]+' · Week '+r[3]})),pipeline:outreach.slice(1).filter(r=>r[1]).map(r=>({title:r[1],company:r[0],detail:'Contact saved '+r[2]+' · Draft saved '+r[3]+' · Contacted '+r[4]})),jobs:jobs.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)),
  applications:apps.filter(r=>r[1]).map(r=>({title:r[1],company:r[0]||'Company unconfirmed',place:r[2],status:r[3],date:r[4],url:link(r[7])})),
  activity:events.filter(r=>r[5]).reverse().map(r=>({title:r[1]+' · '+r[2],status:r[3],detail:r[4],date:r[0]})),
  last:review.filter(r=>r[1]==='Run'&&/^NS-\d{8}-\d{2}-IST$/.test(r[10])).sort((a,b)=>b[10].localeCompare(a[10]))[0]?.[6]||''}
@@ -173,6 +198,9 @@ async function employerJD(raw){
  let value
  if(['boards.greenhouse.io','job-boards.greenhouse.io'].includes(u.hostname)&&/^[a-z0-9_-]+$/i.test(parts[0])&&parts[1]==='jobs'&&/^\d+$/.test(parts[2])){
   value=(await get('https://boards-api.greenhouse.io/v1/boards/'+parts[0]+'/jobs/'+parts[2])).content
+ }else if(u.hostname==='jobs.smartrecruiters.com'&&/^[a-z0-9_-]+$/i.test(parts[0])&&/^\d{6,}(?:-|$)/.test(parts[1])){
+  const j=await get('https://api.smartrecruiters.com/v1/companies/'+parts[0]+'/postings/'+parts[1].split('-')[0])
+  value=Object.values(j.jobAd?.sections||{}).map(x=>[x.title,x.text].filter(Boolean).join('\n')).join('\n')
  }else if(['jobs.lever.co','jobs.eu.lever.co'].includes(u.hostname)&&/^[a-z0-9_-]+$/i.test(parts[0])&&/^[a-f0-9-]{36}$/i.test(parts[1])){
   const j=await get('https://api.'+(u.hostname==='jobs.eu.lever.co'?'eu.':'')+'lever.co/v0/postings/'+parts[0]+'/'+parts[1]+'?mode=json')
   value=[j.descriptionPlain,...(j.lists||[]).map(x=>x.text+'\n'+x.content),j.additionalPlain].filter(Boolean).join('\n')
@@ -235,7 +263,7 @@ module.exports=async(req,res)=>{
   }
   const params=new URLSearchParams()
   for(const [tab,range] of sections)params.append('ranges',"'"+tab+"'!"+range)
-  for(const name of ["'Northstar Actions'!A:K","'LinkedIn Shortlist'!A2:E500","'APIFY'!A1:H1000","'Northstar'!A1:D6","'Outreach'!A1:E1000"])params.append('ranges',name)
+  for(const name of ["'Northstar Actions'!A:K","'LinkedIn Shortlist'!A2:E500","'APIFY'!A1:H1000","'Northstar'!A1:D6","'Outreach'!A1:E1000","'All Leads'!A1:J6500","'Schedule'!A1:L20","'Application history'!A1:E500","'Local Activity'!A1:D1500"])params.append('ranges',name)
   const result=await get('https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values:batchGet?'+params,{headers:{Authorization:'Bearer '+state.token}})
   const rows=result.valueRanges[sections.length].values
   const ctx=journal(board(result.valueRanges),rows)

@@ -2,7 +2,7 @@ const el=id=>document.getElementById(id)
 const groups={
  Workspace:{overview:'Overview',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',applications:'Applications',outreach:'Outreach',signals:'Hiring signals',activity:'Activity'},
  Discovery:{connections:'Discovery sources',metrics:'Discovery dashboard',company:'Company jobs',posts:'LinkedIn posts',mail:'Job alerts',research:'Signal research',searches:'Build a search',apify:'Apify'},
- Management:{docs:'Application studio',archive:'Dismissed',analytics:'Analytics',careerflow:'Careerflow sync',agents:'Agents',requests:'Requests'},
+ Management:{docs:'Application studio',archive:'Dismissed',analytics:'Analytics',careerflow:'Careerflow sync',agents:'Agents',requests:'Requests',schedule:'Scan schedule',desktop:'Desktop activity',revisions:'Application history'},
  Account:{profile:'Career profile',preferences:'Edit profile',settings:'Board settings'}
 }
 const labels=Object.assign({},...Object.values(groups))
@@ -226,7 +226,7 @@ function render(){
  list.replaceChildren()
  const d=data,j=d.jobs
  const posts=j.filter(x=>/linkedin\.com\/(posts|feed)/i.test(x.url))
- const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
+ const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
  const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Review leads · Check the original listing for eligibility and closing date.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(page==='overview'){
@@ -248,6 +248,15 @@ function render(){
  }
  if(page==='apify')configPanel('Apify')
  if(page==='mail')button(list,'Configure Gmail sources',()=>location.hash='connections')
+ if(['jobs','posts','applications','saved'].includes(page))button(list,'Add job or post',manualLead,true)
+ if(['research','signals','searches'].includes(page))buildSearch(d.settings.Profile,page!=='searches')
+ if(page==='company')button(list,'Request employer scan',()=>request('04'))
+ if(page==='analytics'){
+  const metrics=put(list,'article')
+  put(metrics,'h2','Application pipeline')
+  put(metrics,'p',d.applications.length+' tracked · '+d.saved.length+' shortlisted · '+d.archive.length+' archived in the cloud')
+  button(metrics,'Download application history',()=>download('Application-history.csv',[['Date','Company','Role','Stage'],...[...d.revisions,...d.history].map(r=>[r.date,r.company,r.title,r.status])].map(row=>row.map(x=>'"'+String(x||'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')))
+ }
  if(page==='searches')button(list,'Request job search',()=>request('04'))
  if(page==='settings'){
   button(list,'Edit career profile',()=>location.hash='preferences')
@@ -265,7 +274,8 @@ function render(){
   for(const r of choices)put(select,'option',[r.company,r.title].filter(Boolean).join(' · ').slice(0,110))
   if(choices.length)for(const type of page==='docs'?['Resume','Cover letter']:['Outreach'])button(list,'New '+type,()=>studio(choices[select.selectedIndex],type))
  }
- const needle=el('search').value.toLowerCase().trim(),rows=sources[page].filter(r=>Object.values(r).join(' ').toLowerCase().includes(needle))
+ const records=['jobs','applications','company','mail','apify','posts','saved','review'].includes(page)?sourceFilters(sources[page]):sources[page]
+ const needle=el('search').value.toLowerCase().trim(),rows=records.filter(r=>Object.values(r).join(' ').toLowerCase().includes(needle))
  el('count').textContent=rows.length+' records · IST'
  el('count').hidden=['profile','preferences','settings','connections'].includes(page)
  el('search').hidden=el('count').hidden||page==='apify'
@@ -274,6 +284,7 @@ function render(){
   put(box,'small',[r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
   put(box,'h2',r.title)
   put(box,'strong',[r.company,r.place,r.source].filter(Boolean).join(' · '))
+  if(r.published)put(box,'p','Date evidence · '+r.published)
   if(r.detail)put(box,'p',r.detail)
   if(r.follow)put(box,'p','Follow up · '+r.follow)
   if(r.jd){const details=put(box,'details');put(details,'summary','Job description');put(details,'p',r.jd)}
