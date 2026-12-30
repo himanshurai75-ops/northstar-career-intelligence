@@ -30,3 +30,7 @@ test('a senior title alone cannot outrank matching operations work',()=>{
  assert.equal(out[0].title,'Director of Clinical Operations')
  assert.equal(out[1].priority,0)
 })
+test('multi-role digest subjects stay out of profile focus',()=>{
+ const jobs=[{title:'COO at Example. 27 more Associate Director,healthcare operations jobs'}]
+ assert.equal(kit.prioritize(jobs,{roles:'Director, Operations'})[0].priority,0)
+})

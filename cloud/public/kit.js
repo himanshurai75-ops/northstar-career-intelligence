@@ -66,7 +66,8 @@ const NorthstarKit=(()=>{
    const title=clean(job.title),context=clean([job.company,job.title,job.jd?.slice(0,350)].join(' '))
    const functional=terms.find(t=>has(title,t))||(/\b(operations|ops|service delivery|customer experience|customer support|cx|telehealth|patient experience|clinic management|operational excellence)\b/.exec(title)?.[0])
    const salesOnly=excluded.includes('pure sales')&&has(title,'sales')&&!functional
-   const blocked=salesOnly||excluded.some(x=>has(title,x)||x==='engineering'&&/\b(engineer|developer|devops|architect|programmer)\b/.test(title))
+   const digest=/\b\d+\s+(?:more|new|other)\b.{0,140}\b(?:jobs?|openings?|opportunities)\b/i.test(job.title)
+   const blocked=digest||salesOnly||excluded.some(x=>has(title,x)||x==='engineering'&&/\b(engineer|developer|devops|architect|programmer)\b/.test(title))
    const exact=roles.filter(x=>has(title,x)).sort((a,b)=>b.length-a.length)[0],term=functional
    const seniorOnly=['senior manager','director','associate director','gm'].includes(exact)
    const health=domains.some(x=>/telehealth|clinic|healthcare|digital health/.test(x))&&/\b(healthcare|health|hospital|clinic|telehealth|diagnostics|patient|wellness)\b/.test(context)
