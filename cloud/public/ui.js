@@ -1,7 +1,7 @@
 const el=id=>document.getElementById(id)
 const groups={
  Workspace:{overview:'Overview',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',applications:'Applications',outreach:'Outreach',signals:'Hiring signals',activity:'Activity'},
- Discovery:{metrics:'Discovery dashboard',company:'Company jobs',posts:'LinkedIn posts',mail:'Job alerts',research:'Signal research',searches:'Build a search',apify:'Apify'},
+ Discovery:{connections:'Discovery sources',metrics:'Discovery dashboard',company:'Company jobs',posts:'LinkedIn posts',mail:'Job alerts',research:'Signal research',searches:'Build a search',apify:'Apify'},
  Management:{docs:'Application studio',archive:'Dismissed',analytics:'Analytics',careerflow:'Careerflow sync',agents:'Agents',requests:'Requests'},
  Account:{profile:'Career profile',preferences:'Edit profile',settings:'Board settings'}
 }
@@ -96,7 +96,7 @@ let dirty=false
 function configPanel(kind){
  const view=page==='profile',cfg=data.settings[kind],box=put(list,'article')
  put(box,'small',data.savedAt[kind]?'Saved '+data.savedAt[kind]+' IST':'Default settings')
- put(box,'h2',kind==='Profile'?'Career profile':kind==='Board'?'Alerts and display':'Apify settings')
+ put(box,'h2',kind==='Profile'?'Career profile':kind==='Board'?'Alerts and display':kind==='Sources'?'Northstar discovery':'Apify settings')
  const values=structuredClone(cfg)
  const form=put(box,'form'),controls=put(form,'div')
  controls.className='fields'
@@ -127,6 +127,15 @@ function configPanel(kind){
   for(const [k,l] of Object.entries({roles:'Target roles',industries:'Preferred industries',locations:'Preferred locations',skills:'Skills',exclude:'Exclude from search'}))field(k,l,'long')
   if(view){button(box,'Edit profile details',()=>location.hash='preferences',true);return}
   put(form,'p','Use commas between items. The supervisor reads saved preferences on its next run. Your résumé stays unchanged.')
+ }else if(kind==='Sources'){
+  const names={"gmail":"Gmail job alerts","linkedin":"LinkedIn Jobs","naukri":"Naukri","indeed":"Indeed","iimjobs":"iimjobs","glassdoor":"Glassdoor","posts":"Public LinkedIn hiring posts","employers":"Employer career pages and ATS","other":"Other boards and executive search"}
+  put(controls,'small','Gmail intake · 07:15 / 12:15 / 17:15 / 22:15 IST').className='wide'
+  field('gmail',names.gmail)
+  put(controls,'small','Job boards · Gmail and public search').className='wide'
+  for(const k of ['linkedin','naukri','indeed','iimjobs','glassdoor'])field(k,names[k])
+  put(controls,'small','Public search · Supervisor').className='wide'
+  for(const k of ['posts','employers','other'])field(k,names[k])
+  put(form,'p','Changes apply from the next scheduled Northstar run. Pausing intake keeps existing leads, outgoing alerts, application tracking and mailbox management intact. Career Radar and the Chrome reader run separately.')
  }else if(kind==='Board'){
   field('email','Email me verified high-priority matches')
   field('threshold','Minimum alert score (85–100)');field('hours','Maximum posting age in hours',[24,48,72]);field('rows','Records per page',[12,24,48])
@@ -146,7 +155,7 @@ function configPanel(kind){
   link(box,'Apify runs ↗','https://console.apify.com/actors/runs')
  }
  const error=put(form,'p');error.setAttribute('role','alert')
- const submit=put(form,'button',kind==='Profile'?'Save profile':kind==='Board'?'Save board settings':'Save Apify settings')
+ const submit=put(form,'button',kind==='Profile'?'Save profile':kind==='Board'?'Save board settings':kind==='Sources'?'Save discovery sources':'Save Apify settings')
  submit.type='submit';submit.className='primary';submit.disabled=!data.edit
  if(!data.edit){controls.inert=true;form.querySelectorAll('input,select,textarea').forEach(n=>n.disabled=true);error.textContent='Enable editing with Google above to make changes.'}
  form.onsubmit=async e=>{
@@ -166,8 +175,8 @@ function render(){
  list.replaceChildren()
  const d=data,j=d.jobs
  const posts=j.filter(x=>/linkedin\.com\/(posts|feed)/i.test(x.url))
- const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
- const summary={overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Review leads · Check the original listing for eligibility and closing date.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
+ const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
+ const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Review leads · Check the original listing for eligibility and closing date.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(page==='overview'){
   const box=put(list,'article');put(box,'small','WORKSPACE')
@@ -177,7 +186,17 @@ function render(){
  }
  if(page==='careerflow')button(list,'Export applications CSV',()=>download('Applications.csv',[['Company','Role','Stage','Date','URL'],...d.applications.map(x=>[x.company,x.title,x.status,x.date,x.url])].map(row=>row.map(v=>'"'+String(v||'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')))
  if(page==='profile'||page==='preferences')configPanel('Profile')
+ if(page==='connections'){
+  const box=put(list,'article')
+  put(box,'small','WINDOWS CONNECTOR')
+  put(box,'h2','Apify · '+(d.settings.Apify.enabled?'Scans allowed':'Paused'))
+  put(box,'p',d.settings.Apify.sources.length+' selected sources · USD '+d.settings.Apify.cap.toFixed(2)+' cycle limit · '+d.captures.length+' open leads')
+  button(box,'Configure Apify',()=>location.hash='apify',true)
+  configPanel('Sources')
+  button(list,'Email alert settings',()=>location.hash='settings')
+ }
  if(page==='apify')configPanel('Apify')
+ if(page==='mail')button(list,'Configure Gmail sources',()=>location.hash='connections')
  if(page==='searches')button(list,'Request job search',()=>request('04'))
  if(page==='settings'){
   button(list,'Edit career profile',()=>location.hash='preferences')

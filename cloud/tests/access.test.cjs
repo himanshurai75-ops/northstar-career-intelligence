@@ -67,7 +67,7 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
   assert.equal((await post(save)).statusCode,200)
   assert.deepEqual((await call('',session)).body.settings[action],fields)
   assert.equal((await post({...save,event:fresh()})).statusCode,409)
-  for(const bad of [action==='Profile'?{target:1,minimum:10}:action==='Board'?{threshold:84}:{cap:5},{token:'forbidden'}])
+  for(const bad of [action==='Profile'?{target:1,minimum:10}:action==='Board'?{threshold:84}:action==='Sources'?{gmail:'false'}:{cap:5},{token:'forbidden'}])
    assert.equal((await post({...save,event:fresh(),version:save.event,note:JSON.stringify({...fields,...bad})})).statusCode,400)
  }
  }finally{global.fetch=old}
