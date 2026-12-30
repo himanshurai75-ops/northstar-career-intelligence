@@ -64,12 +64,16 @@ const NorthstarKit=(()=>{
   const terms=[...new Set(roles.flatMap(t=>t.split(' ')).filter(t=>t.length>2&&!['head','manager','senior','general','associate','director','lead','chief','business','vice','president','the'].includes(t)))]
   return jobs.map(job=>{
    const title=clean(job.title),context=clean([job.company,job.title,job.jd?.slice(0,350)].join(' '))
-   const blocked=excluded.some(x=>has(title,x)||x==='engineering'&&/\b(engineer|developer|devops|architect|programmer)\b/.test(title))
-   const exact=roles.find(x=>has(title,x)),term=terms.find(t=>has(title,t))
+   const functional=terms.find(t=>has(title,t))||(/\b(operations|ops|service delivery|customer experience|customer support|cx|telehealth|patient experience|clinic management|operational excellence)\b/.exec(title)?.[0])
+   const salesOnly=excluded.includes('pure sales')&&has(title,'sales')&&!functional
+   const blocked=salesOnly||excluded.some(x=>has(title,x)||x==='engineering'&&/\b(engineer|developer|devops|architect|programmer)\b/.test(title))
+   const exact=roles.filter(x=>has(title,x)).sort((a,b)=>b.length-a.length)[0],term=functional
+   const seniorOnly=['senior manager','director','associate director','gm'].includes(exact)
+   const health=domains.some(x=>/telehealth|clinic|healthcare|digital health/.test(x))&&/\b(healthcare|health|hospital|clinic|telehealth|diagnostics|patient|wellness)\b/.test(context)
    const sector=domains.find(x=>has(context,x)),place=places.find(x=>has(clean(job.place),x))
    const score=Number.parseFloat(job.score)||0
-   const reason=[exact||term,sector,place].filter(Boolean)
-   const priority=blocked?0:(exact||term||score>=80)?(exact?5:term?3:2)+(sector?2:0)+(place?1:0)+(score>=80?3:0):0
+   const reason=[...new Set([exact,term,sector||(health?'healthcare':''),place].filter(Boolean))]
+   const priority=blocked?0:((exact&&(!seniorOnly||sector||health))||term||score>=80)?(exact?3:0)+(term?5:0)+(health?4:sector?1:0)+(place?1:0)+(score>=80?3:0):0
    return {...job,priority,why:priority?(reason.join(' · ')||'High workbook score'):''}
   }).sort((a,b)=>b.priority-a.priority)
  }

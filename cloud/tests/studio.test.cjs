@@ -23,3 +23,10 @@ test('focus honours exclusions while keeping all raw leads',()=>{
  assert.equal(out[1].priority,0)
  assert.equal(rows[0].priority,undefined)
 })
+
+test('a senior title alone cannot outrank matching operations work',()=>{
+ const rows=[{title:'Director Sales, BFSI'},{title:'Director of Clinical Operations'}]
+ const out=kit.prioritize(rows,{roles:'Head of Operations, Director',industries:'BFSI, Telehealth',exclude:'Pure sales'})
+ assert.equal(out[0].title,'Director of Clinical Operations')
+ assert.equal(out[1].priority,0)
+})
