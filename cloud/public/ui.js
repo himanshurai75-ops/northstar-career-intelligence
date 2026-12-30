@@ -1,8 +1,8 @@
 const el=id=>document.getElementById(id)
 const groups={
- Workspace:{overview:'Overview',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',applications:'Applications',outreach:'Outreach',signals:'Hiring signals',activity:'Activity'},
+ Workspace:{overview:'Overview',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',pipeline:'Application pipeline',applications:'Applications',outreach:'Outreach',signals:'Hiring signals',activity:'Activity'},
  Discovery:{connections:'Discovery sources',metrics:'Discovery dashboard',company:'Company jobs',posts:'LinkedIn posts',mail:'Job alerts',research:'Signal research',searches:'Build a search',apify:'Apify'},
- Management:{docs:'Application studio',archive:'Dismissed',analytics:'Analytics',careerflow:'Careerflow sync',agents:'Agents',requests:'Requests',schedule:'Scan schedule',desktop:'Desktop activity',revisions:'Application history'},
+ Management:{docs:'Application studio',archive:'Dismissed',analytics:'Analytics',agents:'Agents',requests:'Requests',schedule:'Scan schedule',desktop:'Desktop activity',revisions:'Application history'},
  Account:{profile:'Career profile',preferences:'Edit profile',settings:'Board settings'}
 }
 const labels=Object.assign({},...Object.values(groups))
@@ -226,8 +226,14 @@ function render(){
  list.replaceChildren()
  const d=data,j=d.jobs
  const posts=j.filter(x=>/linkedin\.com\/(posts|feed)/i.test(x.url))
- const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
- const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
+ const evidence=d.activity.filter(e=>!e.company&&/^\d\d · /.test(e.title)).map(e=>({...e,agent:e.title.slice(0,2),module:e.title.slice(5)}))
+ const audit=NorthstarPipeline.audit(d.agents.map(a=>a.title.slice(5)),evidence)
+ for(const r of audit){
+  const pending=d.requests.filter(x=>x.agentId===r.agent&&x.status==='Queued').length
+  if(pending)r.detail+=' · '+pending+' pending request(s)'
+ }
+ const sources={...d,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
+ const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(page==='overview'){
   const box=put(list,'article');put(box,'small','WORKSPACE')
@@ -237,7 +243,8 @@ function render(){
   if(due.length)button(box,'Follow-ups due · '+due.length,()=>{filters.set('applications',{due:'Due now'});location.hash='applications'})
   put(list,'h2','Recent activity')
  }
- if(page==='careerflow')button(list,'Export applications CSV',()=>download('Applications.csv',[['Company','Role','Stage','Date','URL'],...d.applications.map(x=>[x.company,x.title,x.status,x.date,x.url])].map(row=>row.map(v=>'"'+String(v||'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')))
+ if(page==='applications')button(list,'Open pipeline',()=>location.hash='pipeline',true)
+ if(page==='applications')button(list,'Export applications CSV',()=>download('Applications.csv',[['Company','Role','Stage','Date','URL'],...d.applications.map(x=>[x.company,x.title,x.status,x.date,x.url])].map(row=>row.map(v=>'"'+String(v||'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')))
  if(page==='profile'||page==='preferences')configPanel('Profile')
  if(page==='connections'){
   const box=put(list,'article')
@@ -268,6 +275,20 @@ function render(){
   if(d.edit&&!d.remember)put(list,'a','Keep me signed in for 7 days').href='/api/board?login&edit'
   button(list,'Request supervisor check',()=>request('00'))
   link(list,'Check high-match emails ↗','https://mail.google.com/mail/u/0/#search/subject%3A%28Northstar+high+match%29')
+ }
+ if(page==='pipeline'){
+  el('count').hidden=el('search').hidden=true
+  button(list,'Add job or post',manualLead,true)
+  button(list,'View application list',()=>location.hash='applications')
+  const host=put(list,'div')
+  const tracked=new Map()
+  for(const r of [...d.saved,...d.applications]){
+   let meta={}
+   try{meta=JSON.parse(d.docs.find(x=>x.id===r.id&&x.status==='Studio details')?.detail||'{}')||{}}catch{}
+   tracked.set(r.id,{...r,stage:d.saved.includes(r)?'Shortlisted':r.status,contact:meta.contact||meta.email,applied:meta.applied||r.applied||(r.status==='Applied'?r.date:'')})
+  }
+  NorthstarPipeline.render(host,[...tracked.values()],{open:launchStudio,move:(r,s)=>save(r,s),stages:r=>r.stage==='Shortlisted'?['Interested','To Apply','Recruiter Contacted','Applied']:d.stages})
+  return
  }
  if(page==='docs')return applicationStudio(d)
  if(page==='outreach'){
@@ -302,7 +323,7 @@ function render(){
    for(const s of new Set([r.status||'Choose status',...d.stages]))put(stage,'option',s)
    stage.onchange=async()=>{if(!d.stages.includes(stage.value)||stage.value===r.status)return;stage.disabled=true;try{await save(r,stage.value)}finally{stage.selectedIndex=0;stage.disabled=false}}
   }
-  if(['applications','careerflow','archive'].includes(page)){
+  if(['applications','archive'].includes(page)){
    if(page==='archive'||r.cloud)button(box,'Restore',()=>save(r,'Restore'))
   }else{
    if(page!=='saved')button(box,'Shortlist',()=>save(r,'Shortlist'),true)

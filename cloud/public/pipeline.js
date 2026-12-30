@@ -1,0 +1,82 @@
+// One renderer for the Windows and web boards. Storage is provided by the host.
+(function(root){
+'use strict'
+const groups=[
+ ['To prepare',['Shortlist','Shortlisted','Saved','Interested','To Apply']],
+ ['In touch',['Applied','Recruiter Contacted']],
+ ['Interviews',['Screening','Interview','Final Round']],
+ ['Offers',['Offer','Accepted']],
+ ['Closed',['Rejected','Withdrawn','Expired','Window closed → Outreach']],
+ ['Other',['On Hold']]
+]
+function bucket(s){
+ const i=groups.findIndex(([,stages])=>stages.includes(s))
+ return /^Window closed/i.test(s)?4:i<0?5:i
+}
+function due(r,day){return !!r.follow&&r.follow<=day&&bucket(r.stage)!==4&&r.stage!=='Accepted'}
+function csv(rows){
+ return [['Company','Role','Stage','Applied on','Follow-up','Contact','URL'],...rows.map(r=>[r.company,r.title,r.stage,r.applied,r.follow,r.contact,r.url])]
+ .map(row=>row.map(x=>'"'+String(x||'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
+}
+function render(host,rows,actions){
+ const add=(p,t,v,c)=>{const n=document.createElement(t);n.textContent=v||'';if(c)n.className=c;p.append(n);return n}
+ const btn=(p,t,fn)=>{const b=add(p,'button',t);b.type='button';b.onclick=fn;return b}
+ const today=new Date(Date.now()+19800000).toISOString().slice(0,10)
+ host.replaceChildren()
+ const bar=add(host,'div','','ns-tools'),q=add(bar,'input'),view=add(bar,'select')
+ q.type='search';q.placeholder='Role, company or contact';q.setAttribute('aria-label','Find tracked roles')
+ view.setAttribute('aria-label','Pipeline filter')
+ for(const v of ['All stages','Follow-ups due',...groups.map(g=>g[0])])add(view,'option',v)
+ let visible=[]
+ btn(bar,'Export CSV',()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',csv(visible)],{type:'text/csv;charset=utf-8'}))
+  a.download='Northstar-applications.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ })
+ const info=add(host,'p');info.setAttribute('role','status')
+ const grid=add(host,'div','','ns-lanes')
+ function draw(){
+  grid.replaceChildren()
+  const i=view.selectedIndex
+  visible=rows.filter(r=>[r.title,r.company,r.contact,r.stage].join(' ').toLowerCase().includes(q.value.toLowerCase().trim())&&(!i||(i===1?due(r,today):bucket(r.stage)===i-2)))
+  info.textContent=visible.length+' roles · '+visible.filter(r=>due(r,today)).length+' due · Stage changes only update your records.'
+  groups.forEach(([label],idx)=>{
+   const matches=visible.filter(r=>bucket(r.stage)===idx).sort((a,b)=>(a.follow||'9999').localeCompare(b.follow||'9999'))
+   if(!matches.length)return
+   const lane=add(grid,'div','','ns-lane')
+   add(lane,'h3',label+' · '+matches.length)
+   for(const r of matches){
+    const card=add(lane,'div','','ns-role')
+    add(card,'small',r.stage);add(card,'strong',r.title||'Untitled role');add(card,'div',r.company)
+    if(r.contact)add(card,'div',r.contact)
+    if(r.applied)add(card,'div','Applied '+r.applied)
+    if(r.follow)add(card,'div',(due(r,today)?'Due · ':'Follow up · ')+r.follow,due(r,today)?'ns-due':'')
+    btn(card,'Open studio',()=>actions.open(r))
+    if(/^https?:\/\//i.test(r.url)){
+     const a=add(card,'a','Listing ↗');a.href=r.url;a.target='_blank';a.rel='noopener noreferrer'
+    }
+    const stages=actions.stages(r).filter(s=>s!==r.stage)
+    if(!stages.length)continue
+    const picker=add(card,'select');picker.setAttribute('aria-label','New stage for '+r.title)
+    add(picker,'option','Choose stage').value=''
+    stages.forEach(s=>add(picker,'option',s))
+    const b=btn(card,'Update stage',()=>{if(picker.value&&confirm('Record '+r.title+' as '+picker.value+' in Northstar? No application will be sent.'))actions.move(r,picker.value)})
+    b.disabled=true;picker.onchange=()=>b.disabled=!picker.value
+   }
+  })
+  if(!visible.length)add(grid,'p','No matching roles. Try another filter or add a job.')
+ }
+ q.oninput=view.onchange=draw;draw()
+}
+function audit(names,events){
+ return names.map((name,i)=>{
+  const agent=String(i).padStart(2,'0')
+  const all=events.filter(e=>e.agent===agent).sort((a,b)=>String(b.date).localeCompare(String(a.date)))
+  const last=all.find(e=>e.module===name||(agent==='06'&&e.module==='Scorer'))
+  const other=all.find(e=>e.module&&e.module!==name&&e.module!==last?.module)
+  return {agent,title:agent+' · '+name,date:last?.date,
+   status:!last?'No matching event':/working|claimed|running/i.test(last.status)?'Started · outcome unconfirmed':last.status||'Outcome missing',
+   detail:[last?.detail,other&&'Separate historical module: '+other.module].filter(Boolean).join(' · ')}
+ })
+}
+root.NorthstarPipeline={render,bucket,due,csv,audit}
+})(globalThis)
