@@ -25,8 +25,26 @@ const sections=[
 const link=s=>{try{let u=new URL(s);if(u.protocol==='https:'&&!u.username&&!u.password)return u.href}catch{}return ''}
 const header=["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"]
 const agents=['Supervisor','Profile Intelligence','Career Strategist','Personal Branding','Job Hunter','Vacancy Verifier','Matching Analyst','Company Researcher','Resume Tailor','Networker','WIN Strategist','Interview Coach','Salary Negotiator','Board Manager','Application Tracker','Quality & Learning']
-const moves=['Shortlist','Applied','Dismiss','Expired','Restore']
+const stages=['Applied','Screening','Interview','On Hold','Offer','Rejected','Withdrawn','Accepted']
+const moves=['Shortlist',...stages,'Dismiss','Expired','Restore']
 const drafts=['Resume','Cover letter','Outreach']
+const channels=['LinkedIn jobs','Hiring posts','iimjobs','Indeed','India feed']
+const defaults={Profile:{name:'',headline:'',city:'',experience:0,leadership:0,roles:'',industries:'',locations:'',mode:'Any',minimum:0,target:0,exclude:'',skills:''},Board:{email:true,threshold:85,hours:72,rows:24},Apify:{enabled:true,cap:4,sources:channels,show:true}}
+const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max
+function validateConfig(action,note){
+ try{
+  const v=JSON.parse(note),base=defaults[action]
+  if(!v||!Object.hasOwn(defaults,action)||Object.keys(v).length!==Object.keys(base).length||Object.keys(base).some(k=>!Object.hasOwn(v,k)||typeof v[k]!==typeof base[k]))return
+  if(action==='Profile'){
+   if(!['Any','Prefer remote or hybrid','Remote only','Hybrid only','On-site only'].includes(v.mode)||!int(v.experience,0,80)||!int(v.leadership,0,v.experience)||!int(v.minimum,0,9999)||!int(v.target,v.minimum,9999))return
+   for(const k in v)if(typeof v[k]==='string'&&(v[k].length>600||/[\x00-\x1f]/.test(v[k])))return
+   if(!v.name.trim()||!v.roles.trim())return
+  }else if(action==='Board'){
+   if(!int(v.threshold,85,100)||![24,48,72].includes(v.hours)||![12,24,48].includes(v.rows))return
+  }else if(!Array.isArray(v.sources)||v.sources.some(s=>!channels.includes(s))||new Set(v.sources).size!==v.sources.length||Math.round(v.cap*100)/100!==v.cap||v.cap<0||v.cap>4||(v.enabled&&(!v.sources.length||!v.cap)))return
+  return v
+ }catch{return}
+}
 function journal(data,rows){
  if(!rows||header.some((v,i)=>v!==rows[0]?.[i]))throw Error('Actions header')
  const records=new Map(),original=new Map(),states=new Map()
@@ -39,9 +57,16 @@ function journal(data,rows){
  const allApps=data.applications
  const docs=new Map()
  data.versions={}
+ data.settings={...defaults};data.savedAt={};data.channels=channels
+ data.stages=stages
  data.requests=[];data.history=[]
  for(const [date,event,id,action,company,title,url,note,agent,result,finished] of rows.slice(1)){
   if(!event)continue
+  if(Object.hasOwn(defaults,action)&&id==='settings-'+action){
+   const v=validateConfig(action,note)
+   if(v){data.settings[action]=v;data.versions[id]=event;data.savedAt[action]=date}
+   continue
+  }
   if(action==='Request'){
    data.requests.unshift({title:agent+' · '+agents[Number(agent)],status:finished?'Processed':'Queued',date:finished||date,detail:[title,note,result].filter(Boolean).join('\n'),url:link(url)})
    continue
@@ -50,7 +75,7 @@ function journal(data,rows){
   const job=records.get(id)
   if(!job)continue
   if(moves.includes(action)){
-   data.versions[id]=event;states.set(id,{action,date})
+   data.versions[id]=event;states.set(id,{action,date,applied:action==='Applied'?date:states.get(id)?.applied})
    data.history.unshift({title,company,status:action,date,detail:note,url:job.url})
   }
   if(drafts.includes(action))data.versions[id+action]=event
@@ -59,12 +84,17 @@ function journal(data,rows){
  data.saved=[];data.archive=[];data.jobs=[];data.applications=[...allApps]
  for(const job of records.values()){
   const s=states.get(job.id),action=s?.action
-  if(original.has(job.id))continue
-  else if(action==='Applied')data.applications.push({...job,status:'Applied',cloud:true,date:s.date,detail:'Marked in Northstar'})
+  if(original.has(job.id)){
+   if(stages.includes(action))job.status=action
+   continue
+  }
+  else if(stages.includes(action))data.applications.unshift({...job,status:action,cloud:true,date:s.applied||s.date,detail:'Updated '+s.date+' IST'})
   else if(action==='Shortlist')data.saved.push({...job,status:'Shortlisted'})
   else if(action==='Dismiss'||action==='Expired')data.archive.push({...job,status:action})
   else data.jobs.push(job)
  }
+ data.captures=data.jobs.filter(x=>x.status==='Apify')
+ if(!data.settings.Apify.show)data.jobs=data.jobs.filter(x=>x.status!=='Apify')
  data.docs=[...docs.values()].sort((a,b)=>b.date.localeCompare(a.date))
  data.agents=agents.map((name,i)=>{
   const id=String(i).padStart(2,'0'),last=data.activity.find(r=>r.title.startsWith(id+' · '))
@@ -77,12 +107,16 @@ function prepare(input,ctx,rows){
  const {id,action,event,note='',agent='',version=''}=input||{}
  if(typeof event!=='string'||!/^[-a-z0-9]{36}$/i.test(event)||typeof note!=='string'||note.length>28000)return
  const job=ctx.records.get(id)
- if(action==='Request'){
+ if(typeof action!=='string')return
+ if(Object.hasOwn(defaults,action)){
+  if(id!=='settings-'+action||!validateConfig(action,note))return
+ }else if(action==='Request'){
   if(typeof agent!=='string'||!/^0[0-9]$|^1[0-5]$/.test(agent)||(!job&&id!=='general')||note.length>1600)return
  }else if(!job||(!moves.includes(action)&&!drafts.includes(action)))return
  const old=rows.find(r=>r[1]===event)
  if(old)return old[2]===id&&old[3]===action?{duplicate:true}:null
- if(moves.includes(action)&&ctx.original.has(id))return
+ if(moves.includes(action)&&ctx.original.has(id)&&!stages.includes(action))return
+ if(stages.includes(action)&&action!=='Applied'&&!ctx.data.applications.some(r=>r.id===id))return
  if(drafts.includes(action)&&!note.trim())return
  const prev=rows.slice(1).reverse().find(r=>r[2]===id&&(moves.includes(action)?moves.includes(r[3]):r[3]===action))
  if(action!=='Request'&&version!==(prev?.[1]||''))return {conflict:true}
@@ -145,25 +179,38 @@ module.exports=async(req,res)=>{
  try{
   if(!write&&q.has('login')){
    const state=rnd(),verifier=rnd()
-   const edit=q.has('edit');cookie({state,verifier,edit},600)
-   return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id,redirect_uri,scope:edit?scope.replace('.readonly',''):scope,response_type:'code',state,code_challenge:hash(verifier),code_challenge_method:'S256',prompt:'select_account'}))
+   const edit=!q.has('readonly'),remember=edit&&!q.has('short')
+   cookie({state,verifier,edit,remember},600)
+   return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id,redirect_uri,scope:edit?scope.replace('.readonly',''):scope,response_type:'code',state,code_challenge:hash(verifier),code_challenge_method:'S256',...(remember?{access_type:'offline',prompt:'consent select_account'}:{prompt:'select_account'})}))
   }
   if(!write&&(q.has('code')||q.has('error'))){
    if(!state.state||state.state!==q.get('state')||!q.has('code'))return redirect('/?access=denied')
    const token=await get('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret,redirect_uri,code:q.get('code'),grant_type:'authorization_code',code_verifier:state.verifier})})
    const user=await get('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}})
    if(user.email_verified!==true||user.email?.toLowerCase()!==owner.toLowerCase()){cookie({},0);return redirect('/?access=denied')}
-   cookie({token:token.access_token,owner,sheet,edit:!!state.edit&&!!token.scope?.split(' ').includes('https://www.googleapis.com/auth/spreadsheets')},Math.min(ttl,token.expires_in||ttl))
+   const edit=!!state.edit&&!!token.scope?.split(' ').includes('https://www.googleapis.com/auth/spreadsheets')
+   const refresh=edit&&state.remember?token.refresh_token:undefined
+   const seconds=Math.min(ttl,token.expires_in||ttl)
+   cookie({token:token.access_token,owner,sheet,edit,refresh,renew:Date.now()+seconds*1000},refresh?604800:seconds)
    return redirect('/')
   }
   if(!state.token||state.owner!==owner||state.sheet!==sheet)return json(401,{error:'login'})
+  if(state.refresh&&Date.now()>=state.renew-60000){
+   const token=await get('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret,refresh_token:state.refresh,grant_type:'refresh_token'})}).catch(()=>null)
+   if(!token?.access_token)return json(401,{error:'login'})
+   state.token=token.access_token
+   state.refresh=token.refresh_token||state.refresh
+   state.renew=Date.now()+Math.min(ttl,token.expires_in||ttl)*1000
+   if(token.scope&&!token.scope.split(' ').includes('https://www.googleapis.com/auth/spreadsheets'))state.edit=false
+   cookie(state,Math.max(1,Math.floor((state.exp-Date.now())/1000)))
+  }
   const params=new URLSearchParams()
   for(const [tab,range] of sections)params.append('ranges',"'"+tab+"'!"+range)
   for(const name of ["'Northstar Actions'!A:K","'LinkedIn Shortlist'!A2:E500","'APIFY'!A1:H1000","'Northstar'!A1:D6","'Outreach'!A1:E1000"])params.append('ranges',name)
   const result=await get('https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values:batchGet?'+params,{headers:{Authorization:'Bearer '+state.token}})
   const rows=result.valueRanges[sections.length].values
   const ctx=journal(board(result.valueRanges),rows)
-  if(!write)return json(200,{...ctx.data,edit:!!state.edit})
+  if(!write)return json(200,{...ctx.data,edit:!!state.edit,remember:!!state.refresh})
   if(!state.edit)return json(403,{error:'readonly'})
   const plan=prepare(req.body,ctx,rows)
   if(!plan||plan.conflict)return json(plan?409:400,{error:'invalid'})

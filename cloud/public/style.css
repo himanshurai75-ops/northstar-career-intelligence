@@ -10,3 +10,20 @@ dialog{border:0;border-radius:18px;width:min(650px,95vw);padding:24px;color:inhe
 @media(max-width:740px){#menu{display:block}nav{display:none;width:min(315px,92vw);box-shadow:10px 0 50px #09233855}nav.open{display:block}#content{margin:0}header{padding:0 10px;font-size:17px;gap:6px}header button{padding:9px}header img{width:28px;height:28px}article{padding:16px}}
 @media print{body>*:not(main),main>*:not(dialog),dialog button,dialog a,dialog textarea,dialog h2,dialog p,dialog select{display:none!important}dialog[open]{display:block;position:static;overflow:visible;max-height:none;width:100%}pre{white-space:pre-wrap;font:11pt/1.5 Arial}}
 @media screen{pre{display:none}}
+#menu{display:inline-flex;align-items:center}
+body.folded nav{display:none}
+body.folded #content{margin-inline:auto}
+nav{scrollbar-width:thin;scrollbar-color:#508297 #0b2a40}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}
+.fields label,legend{font-size:14px;font-weight:600;color:#415970}
+.fields strong{display:block;font-weight:500;font-size:16px;color:#102b3c}
+.fields input:not([type=checkbox]),.fields textarea,.fields select{width:100%;margin:6px 0 0;font-size:16px;font-weight:400;color:#102b3c}
+.fields textarea{min-height:76px;resize:vertical}
+.wide{grid-column:1/-1}
+.check{display:flex;align-items:center;gap:9px;padding:5px 0}
+.check input{flex:none;accent-color:#076960;width:19px;height:19px}
+fieldset{border:1px solid #c6d7d9;border-radius:10px;padding:12px}
+form [role=alert]{color:#943817}
+@media(max-width:580px){.fields{grid-template-columns:1fr}header{padding-inline:6px}header img{width:23px;height:23px}}
+
+article>label{display:block;margin:14px 0 4px;font-weight:600}article>label select{max-width:345px;display:block}#flash{z-index:2;overflow-wrap:anywhere}#flash button{padding:6px;margin:3px}

@@ -17,10 +17,10 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal((await alias('?code=ignored&state=ignored')).Location,undefined)
  let email='other@example.org'
  const writes=[]
- global.fetch=async (url,opt)=>({ok:true,json:async()=>url.includes(':append?')?(()=>{assert.match(url,/Northstar%20Actions.*valueInputOption=RAW/);const values=JSON.parse(opt.body).values;writes.push(values[0]);return {updates:{updatedData:{values}}}})():url.includes('token')?{access_token:'example',scope:'https://www.googleapis.com/auth/spreadsheets'}:url.includes('userinfo')?{email,email_verified:true}:{valueRanges:[
+ global.fetch=async (url,opt)=>({ok:true,json:async()=>url.includes(':append?')?(()=>{assert.match(url,/Northstar%20Actions.*valueInputOption=RAW/);const values=JSON.parse(opt.body).values;writes.push(values[0]);return {updates:{updatedData:{values}}}})():url.includes('token')?{access_token:'example',refresh_token:'mock',scope:'https://www.googleapis.com/auth/spreadsheets'}:url.includes('userinfo')?{email,email_verified:true}:{valueRanges:[
  [['Checked IST','','','','','','','','','','Job ID']], [['Time IST','','','','','Run ID']], [['Company','','','','','','','Listing'],['Acme','Director'],['','Unknown employer role']], [['Found IST','','','','','','','Review']], [['Received IST','','','','','Listing'],['now','test','Director','Acme','','https://example.org'],['now','test','Head','Example','','https://example.org/job'],['now','test','Lead','Example','','javascript:alert(1)']], [['Dismissed IST','','Listing']],[["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"],...writes],[],[],[],[]
  ].map(values=>({values}))}})
- const login=await call('?login'),state=new URL(login.Location).searchParams.get('state'),cookie=login['Set-Cookie'].split(';')[0]
+ const login=await call('?login&readonly'),state=new URL(login.Location).searchParams.get('state'),cookie=login['Set-Cookie'].split(';')[0]
  assert.equal((await call('?code=x&state=wrong',cookie)).Location,'/?access=denied')
  const cb='?code=x&state='+state
  assert.equal((await call(cb,cookie)).Location,'/?access=denied')
@@ -35,6 +35,10 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal(initial.applications.length,2)
  assert.equal(initial.agents.length,16)
  const edit=await call('?login&edit'),edcb=await call('?code=x&state='+new URL(edit.Location).searchParams.get('state'),edit['Set-Cookie'].split(';')[0]),session=edcb['Set-Cookie'].split(';')[0]
+ assert.match(edcb['Set-Cookie'],/Max-Age=604800/)
+ assert.equal(new URL(edit.Location).searchParams.get('access_type'),'offline')
+ const clock=Date.now
+ try{Date.now=()=>clock()+3600000;assert.equal((await call('',session)).body.edit,true)}finally{Date.now=clock}
  const post=(body,c=session,origin='https://example.org')=>call('?action',c,'POST',origin,'example.org',body)
  const op={event:require('node:crypto').randomUUID(),id:initial.jobs[0].id,action:'Shortlist'}
  assert.equal((await post(op,auth)).statusCode,403)
@@ -48,9 +52,23 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal((await post({...op,event:fresh(),action:'Applied'})).statusCode,409)
  assert.equal((await post({...op,event:fresh(),action:'Applied',version:op.event})).statusCode,200)
  assert.equal((await call('',session)).body.applications.length,3)
+ const updated=(await call('',session)).body
+ assert.equal((await post({...op,event:fresh(),version:updated.versions[op.id],action:'Interview'})).statusCode,200)
+ assert.equal((await call('',session)).body.applications.find(j=>j.id===op.id).status,'Interview')
  await post({...op,event:fresh(),action:'Outreach',note:'=literal'})
  assert.equal((await call('',session)).body.docs[0].detail,'=literal')
  for(let i=0;i<2;i++)await post({...op,event:fresh(),action:'Request',agent:'07'})
  assert.equal((await call('',session)).body.requests.length,1)
+ for(const [action,prefs] of Object.entries(initial.settings)){
+  const id='settings-'+action
+  const fields=action==='Profile'?{...prefs,name:'Test',roles:'Director'}:prefs
+  const save={id,action,event:fresh(),note:JSON.stringify(fields)}
+  assert.equal((await post(save,auth)).statusCode,403)
+  assert.equal((await post(save)).statusCode,200)
+  assert.deepEqual((await call('',session)).body.settings[action],fields)
+  assert.equal((await post({...save,event:fresh()})).statusCode,409)
+  for(const bad of [action==='Profile'?{target:1,minimum:10}:action==='Board'?{threshold:84}:{cap:5},{token:'forbidden'}])
+   assert.equal((await post({...save,event:fresh(),version:save.event,note:JSON.stringify({...fields,...bad})})).statusCode,400)
+ }
  }finally{global.fetch=old}
 })

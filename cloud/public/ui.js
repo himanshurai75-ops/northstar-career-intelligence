@@ -10,10 +10,28 @@ let page=Object.hasOwn(labels,location.hash.slice(1))?location.hash.slice(1):'ov
 function put(parent,tag,text){const n=document.createElement(tag);n.textContent=text||'';parent.append(n);return n}
 function button(p,t,fn,primary=false){const b=put(p,'button',t);b.onclick=fn;if(primary)b.className='primary';return b}
 function link(p,t,url){const a=put(p,'a',t);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
-function drawer(on){el('side').classList.toggle('open',on);el('menu').setAttribute('aria-expanded',String(on))}
-el('menu').onclick=()=>drawer(!el('side').classList.contains('open'))
+const narrow=matchMedia('(max-width:740px)')
+let folded=false
+try{folded=localStorage.getItem('ns.folded')==='1'}catch{}
+function drawer(on){
+ const visible=narrow.matches?on:!folded
+ el('side').classList.toggle('open',visible)
+ document.body.classList.toggle('folded',!visible)
+ el('menu').setAttribute('aria-expanded',String(visible))
+ el('menu').title=visible?'Collapse menu':'Expand menu'
+}
+el('menu').onclick=()=>{
+ if(!narrow.matches){
+  folded=!folded
+  try{localStorage.setItem('ns.folded',folded?'1':'0')}catch{}
+ }
+ drawer(!el('side').classList.contains('open'))
+}
+narrow.onchange=()=>drawer(false)
+drawer(false)
 document.addEventListener('keydown',e=>{if(e.key==='Escape')drawer(false)})
-function go(key){page=key;limit=24;drawer(false);el('search').value='';el('flash').textContent='';render();window.scrollTo(0,0)}
+function go(key){if(dirty&&!confirm('Discard your unsaved changes?')){history.replaceState(null,'','#'+page);return}
+ dirty=false;page=key;limit=data?.settings.Board.rows||24;drawer(false);el('search').value='';el('flash').textContent='';render();window.scrollTo(0,0)}
 for(const [group,items] of Object.entries(groups)){
  put(el('side'),'small',group)
  for(const [key,t] of Object.entries(items))button(el('side'),t,()=>{if(location.hash==='#'+key)go(key);else location.hash=key}).dataset.page=key
@@ -33,14 +51,23 @@ async function save(job,action,note='',agent=''){
  if(!data.edit){modal('Enable editing');put(editor,'p','Google asks for spreadsheet editing permission. Northstar only appends to Northstar Actions in your career workbook.');const a=put(editor,'a','Enable editing with Google');a.href='/api/board?login&edit';return}
  busy=true
  const id=job?.id||'general',doc=['Resume','Cover letter','Outreach'].includes(action)
- const version=data.versions[id+(doc?action:'')]||''
+ const version=data.versions[id+(doc?action:'')]||'',event=crypto.randomUUID()
  const msg=dialog.open?put(editor,'p','Saving…'):el('flash');msg.textContent='Saving…'
  try{
-  const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action,agent,note,version,event:crypto.randomUUID()})})
+  const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action,agent,note,version,event})})
   if(!r.ok){msg.textContent=r.status===409?'Changed elsewhere. Refresh first.':r.status===401?'Session expired. Copy your draft before signing back in.':'Save unconfirmed. Refresh before retrying.';return}
-  dialog.close();await load()
+  dirty=false;dialog.close();await load()
   el('flash').textContent=action==='Request'?'Queued for a scheduled supervisor run. Check Requests for results.':'Saved in Northstar Actions · '+action
-  if(data&&['Applied','Expired'].includes(action))studio({...job,status:action},'Outreach')
+  if(data&&action!=='Request'){
+   const key=id+(doc?action:'')
+   if(data.versions[key]!==event){el('flash').textContent='Could not confirm the latest status. Refresh before retrying.';return}
+   const dest=data.stages.includes(action)?'applications':action==='Shortlist'?'saved':['Expired','Dismiss'].includes(action)?'archive':action==='Restore'?'jobs':null
+   if(dest){
+    el('flash').textContent='Saved · '+action+' · '+job.title.slice(0,65)+' '
+    button(el('flash'),'View '+labels[dest],()=>{location.hash=dest})
+    if(['Applied','Expired'].includes(action))button(el('flash'),'Draft outreach',()=>studio({...job,status:action},'Outreach'))
+   }
+  }
  }catch{msg.textContent='Save unconfirmed. Refresh before retrying.'}finally{busy=false}
 }
 function request(agent,job){
@@ -65,6 +92,72 @@ function studio(job,type){
  button(editor,'Print / PDF',()=>{print.textContent=n.value;window.print()})
  button(editor,'Request '+(type==='Outreach'?'Networker':'Resume Tailor'),()=>request(type==='Outreach'?'09':'08',job))
 }
+let dirty=false
+function configPanel(kind){
+ const view=page==='profile',cfg=data.settings[kind],box=put(list,'article')
+ put(box,'small',data.savedAt[kind]?'Saved '+data.savedAt[kind]+' IST':'Default settings')
+ put(box,'h2',kind==='Profile'?'Career profile':kind==='Board'?'Alerts and display':'Apify settings')
+ const values=structuredClone(cfg)
+ const form=put(box,'form'),controls=put(form,'div')
+ controls.className='fields'
+ function field(key,label,options){
+  const val=cfg[key],wrap=put(controls,'label',label)
+  if(view){put(wrap,'strong',String(val||'—'));return}
+  const choice=Array.isArray(options),long=options==='long'
+  if(long)wrap.className='wide'
+  const n=put(wrap,choice?'select':long?'textarea':'input')
+  n.name=key
+  if(choice)for(const s of options)put(n,'option',String(s)).value=s
+  if(typeof val==='boolean'){
+   n.type='checkbox';n.checked=val;wrap.className='check wide';wrap.prepend(n)
+  }else{
+   if(!choice&&typeof val==='number'){
+    n.type='number';n.min=key==='threshold'?85:0;n.max=key==='threshold'?100:key==='cap'?4:['experience','leadership'].includes(key)?80:9999;n.step=key==='cap'?0.01:1
+   }
+   if(!choice&&typeof val==='string')n.maxLength=600
+   n.value=val;n.required=typeof val==='number'||['name','roles'].includes(key)
+  }
+  n.oninput=()=>{values[key]=typeof val==='number'?Number(n.value):typeof val==='boolean'?n.checked:n.value.trim().replace(/[\r\n]+/g,', ');dirty=true}
+ }
+ if(kind==='Profile'){
+  field('name','Full name');field('city','Home city');field('headline','Professional headline','long')
+  field('experience','Years of experience');field('leadership','Years in leadership')
+  field('minimum','Minimum pay (₹ LPA)');field('target','Target pay (₹ LPA)')
+  field('mode','Work arrangement',['Any','Prefer remote or hybrid','Remote only','Hybrid only','On-site only'])
+  for(const [k,l] of Object.entries({roles:'Target roles',industries:'Preferred industries',locations:'Preferred locations',skills:'Skills',exclude:'Exclude from search'}))field(k,l,'long')
+  if(view){button(box,'Edit profile details',()=>location.hash='preferences',true);return}
+  put(form,'p','Use commas between items. The supervisor reads saved preferences on its next run. Your résumé stays unchanged.')
+ }else if(kind==='Board'){
+  field('email','Email me verified high-priority matches')
+  field('threshold','Minimum alert score (85–100)');field('hours','Maximum posting age in hours',[24,48,72]);field('rows','Records per page',[12,24,48])
+  put(form,'p','These email rules apply to the Northstar cloud supervisor. Gmail intake continues independently.')
+ }else{
+  field('enabled','Allow scheduled desktop scans')
+  field('cap','Billing cycle limit (USD, up to $4)')
+  field('show','Show imported Apify leads in the job feed')
+  const group=put(form,'fieldset');put(group,'legend','Scheduled sources')
+  for(const s of data.channels){
+   const l=put(group,'label',s==='India feed'?'India feed (Naukri)':s);l.className='check'
+   const c=put(l,'input');c.type='checkbox';l.prepend(c);c.checked=values.sources.includes(s)
+   c.onchange=()=>{dirty=true;values.sources=c.checked?[...values.sources,s]:values.sources.filter(x=>x!==s)}
+  }
+  put(form,'p','The Windows connector checks these limits before a scheduled scan. Restart the desktop connector after installing the update. Local pauses still apply. Saved settings do not confirm a running connector.')
+  put(form,'p','The $5 free allowance includes a $1 reserve. No scan starts when you save. Manage your token on Windows only.')
+  link(box,'Apify runs ↗','https://console.apify.com/actors/runs')
+ }
+ const error=put(form,'p');error.setAttribute('role','alert')
+ const submit=put(form,'button',kind==='Profile'?'Save profile':kind==='Board'?'Save board settings':'Save Apify settings')
+ submit.type='submit';submit.className='primary';submit.disabled=!data.edit
+ if(!data.edit){controls.inert=true;form.querySelectorAll('input,select,textarea').forEach(n=>n.disabled=true);error.textContent='Enable editing with Google above to make changes.'}
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  if(kind==='Profile'&&(values.leadership>values.experience||values.minimum>values.target)){error.textContent='Check leadership years and the salary range.';return}
+  if(kind==='Apify'&&values.enabled&&(!values.sources.length||!values.cap)){error.textContent='Choose a source and positive budget, or switch off scans.';return}
+  submit.disabled=true
+  try{await save({id:'settings-'+kind},kind,JSON.stringify(values))}finally{submit.disabled=!data?.edit}
+ }
+}
+
 function render(){
  if(!data)return
  el('menu').hidden=false;el('edit').hidden=data.edit
@@ -73,8 +166,8 @@ function render(){
  list.replaceChildren()
  const d=data,j=d.jobs
  const posts=j.filter(x=>/linkedin\.com\/(posts|feed)/i.test(x.url))
- const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:j.filter(x=>x.status==='Apify'),company:j.filter(x=>/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
- const summary={overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Review leads · Check the original listing for eligibility and closing date.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15. Verified priority alerts require 85+ and publication within 72 hours.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Ask Profile Intelligence for the latest confirmed career profile. Results appear here and in Requests.',preferences:'Propose a preference change for review. The current matching rules stay in place until confirmed.',apify:'Workbook captures only. No paid runs are launched here.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
+ const sources={...d,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),careerflow:d.applications,searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
+ const summary={overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Review leads · Check the original listing for eligibility and closing date.',agents:'Last recorded event by agent ID. Older module names may differ. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',careerflow:'Manual CSV transfer. No automatic Careerflow connection.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(page==='overview'){
   const box=put(list,'article');put(box,'small','WORKSPACE')
@@ -83,10 +176,15 @@ function render(){
   put(list,'h2','Recent activity')
  }
  if(page==='careerflow')button(list,'Export applications CSV',()=>download('Applications.csv',[['Company','Role','Stage','Date','URL'],...d.applications.map(x=>[x.company,x.title,x.status,x.date,x.url])].map(row=>row.map(v=>'"'+String(v||'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')))
- if(page==='profile'||page==='preferences')button(list,'Request profile review',()=>request('01'))
+ if(page==='profile'||page==='preferences')configPanel('Profile')
+ if(page==='apify')configPanel('Apify')
  if(page==='searches')button(list,'Request job search',()=>request('04'))
  if(page==='settings'){
-  put(list,'p',d.edit?'Workbook updates enabled':'Read-only session')
+  button(list,'Edit career profile',()=>location.hash='preferences')
+  button(list,'Manage Apify',()=>location.hash='apify')
+  configPanel('Board')
+  put(list,'p',d.edit?(d.remember?'Editing enabled · Up to 7 days on this browser':'Editing enabled · Short session'):'Read-only session')
+  if(d.edit&&!d.remember)put(list,'a','Keep me signed in for 7 days').href='/api/board?login&edit'
   button(list,'Request supervisor check',()=>request('00'))
   link(list,'Check high-match emails ↗','https://mail.google.com/mail/u/0/#search/subject%3A%28Northstar+high+match%29')
  }
@@ -98,7 +196,7 @@ function render(){
  }
  const needle=el('search').value.toLowerCase().trim(),rows=sources[page].filter(r=>Object.values(r).join(' ').toLowerCase().includes(needle))
  el('count').textContent=rows.length+' records · IST'
- el('count').hidden=el('search').hidden=page==='settings'
+ el('count').hidden=el('search').hidden=['profile','preferences','settings','apify'].includes(page)
  for(const r of rows.slice(0,limit)){
   const box=put(list,'article')
   put(box,'small',[r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
@@ -110,6 +208,12 @@ function render(){
   if(r.agent)button(box,'Request agent',()=>request(r.agent))
   if(!r.id)continue
   if(['docs','outreach'].includes(page)){button(box,'Edit draft',()=>studio(r,r.status));continue}
+  if(page==='applications'){
+   const label=put(box,'label','Application status')
+   const stage=put(label,'select')
+   for(const s of new Set([r.status||'Choose status',...d.stages]))put(stage,'option',s)
+   stage.onchange=async()=>{if(!d.stages.includes(stage.value)||stage.value===r.status)return;stage.disabled=true;try{await save(r,stage.value)}finally{stage.selectedIndex=0;stage.disabled=false}}
+  }
   if(['applications','careerflow','archive'].includes(page)){
    if(page==='archive'||r.cloud)button(box,'Restore',()=>save(r,'Restore'))
   }else{
@@ -125,10 +229,10 @@ function render(){
   button(box,'Outreach',()=>studio(r,'Outreach'))
   button(box,'Research',()=>request('07',r))
  }
- if(rows.length>limit)button(list,'Show more',()=>{limit+=24;render()})
+ if(rows.length>limit)button(list,'Show more',()=>{limit+=data.settings.Board.rows;render()})
 }
 function lock(msg,login){
- dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
+ dirty=false;dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
  el('list').replaceChildren();el('summary').textContent=el('search').value=el('count').textContent=''
  el('notice').textContent=msg;el('login').hidden=!login
 }
@@ -146,12 +250,14 @@ async function load(){
   if(r.status===401)return lock(location.search.includes('denied')?'Access was declined. Use the authorised Google account.':'Sign in with your authorised Google account to read your Northstar workbook.',true)
   if(!r.ok)throw Error()
   const next=await r.json();if(i!==seq)return
+  if(dirty)return
+  if(!data||data.settings.Board.rows!==next.settings.Board.rows)limit=next.settings.Board.rows
   data=next;el('home').hidden=el('out').hidden=false;el('gate').hidden=true
   el('summary').textContent=data.last||'No recent supervisor report available.'
-  render();clearTimeout(expiry);expiry=setTimeout(function poll(){if(!dialog.open&&!busy)load();else expiry=setTimeout(poll,30000)},300000)
+  render();clearTimeout(expiry);expiry=setTimeout(function poll(){if(!dialog.open&&!busy&&!dirty)load();else expiry=setTimeout(poll,30000)},300000)
  }catch{if(i===seq)lock('Workbook unavailable. Reload to retry.',true)}
 }
-el('search').oninput=render;el('refresh').onclick=load
+el('search').oninput=render;el('refresh').onclick=()=>{if(!dirty||confirm('Discard unsaved changes and refresh?')){dirty=false;load()}}
 el('out').onclick=async()=>{++seq;clearTimeout(expiry);lock('Signing out…',false);try{if(!(await fetch('/api/board?logout',{method:'POST'})).ok)throw Error();location.replace('/')}catch{lock('Sign-out failed. Reload and retry.',false)}}
 window.addEventListener('pagehide',()=>{++seq;clearTimeout(expiry);lock('Checking access…',false)})
 window.addEventListener('pageshow',load)
