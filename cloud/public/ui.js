@@ -30,7 +30,7 @@ el('menu').onclick=()=>{
 narrow.onchange=()=>drawer(false)
 drawer(false)
 document.addEventListener('keydown',e=>{if(e.key==='Escape')drawer(false)})
-function go(key){if(dirty&&!confirm('Discard your unsaved changes?')){history.replaceState(null,'','#'+page);return}
+function go(key){if(busy)return;if(dirty&&!confirm('Discard your unsaved changes?')){history.replaceState(null,'','#'+page);return}
  dirty=false;page=key;limit=data?.settings.Board.rows||24;drawer(false);el('search').value='';el('flash').textContent='';render();window.scrollTo(0,0)}
 for(const [group,items] of Object.entries(groups)){
  put(el('side'),'small',group)
@@ -258,7 +258,8 @@ function render(){
   button(list,'Request supervisor check',()=>request('00'))
   link(list,'Check high-match emails ↗','https://mail.google.com/mail/u/0/#search/subject%3A%28Northstar+high+match%29')
  }
- if(page==='docs'||page==='outreach'){
+ if(page==='docs')return applicationStudio(d)
+ if(page==='outreach'){
   const select=put(list,'select');select.setAttribute('aria-label','Choose a role')
   const choices=[...d.saved,...d.applications,...d.archive,...j]
   for(const r of choices)put(select,'option',[r.company,r.title].filter(Boolean).join(' · ').slice(0,110))
@@ -274,6 +275,7 @@ function render(){
   put(box,'h2',r.title)
   put(box,'strong',[r.company,r.place,r.source].filter(Boolean).join(' · '))
   if(r.detail)put(box,'p',r.detail)
+  if(r.follow)put(box,'p','Follow up · '+r.follow)
   if(r.jd){const details=put(box,'details');put(details,'summary','Job description');put(details,'p',r.jd)}
   if(r.url)link(box,'View listing ↗',r.url)
   if(r.agent)button(box,'Request agent',()=>request(r.agent))
@@ -296,7 +298,7 @@ function render(){
    button(box,'Expired',()=>save(r,'Expired'))
    button(box,'Verify vacancy',()=>request('05',r))
   }
-  button(box,'Resume',()=>studio(r,'Resume'))
+  button(box,'Application Studio',()=>launchStudio(r),true)
   button(box,'Outreach',()=>studio(r,'Outreach'))
   button(box,'Research',()=>request('07',r))
  }

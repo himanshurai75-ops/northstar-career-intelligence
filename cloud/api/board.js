@@ -19,7 +19,7 @@ const sections=[
  ['Agent Review','W1:AB2000','Time IST','Run ID',5],
  ['Applications','A1:H1000','Company','Listing',7],
  ['Cloud Review','A1:H500','Found IST','Review',7],
- ['Gmail Intake','A1:F151','Received IST','Listing',5],
+ ['Gmail Intake','A1:H151','Received IST','Listing',5],
  ['Dismissed','A1:F1000','Dismissed IST','Listing',2]
 ]
 const link=s=>{try{let u=new URL(s);if(u.protocol==='https:'&&!u.username&&!u.password)return u.href}catch{}return ''}
@@ -27,7 +27,7 @@ const header=["Time IST","Event ID","Listing key","Action","Company","Role","Lis
 const agents=['Supervisor','Profile Intelligence','Career Strategist','Personal Branding','Job Hunter','Vacancy Verifier','Matching Analyst','Company Researcher','Resume Tailor','Networker','WIN Strategist','Interview Coach','Salary Negotiator','Board Manager','Application Tracker','Quality & Learning']
 const stages=['Applied','Screening','Interview','On Hold','Offer','Rejected','Withdrawn','Accepted']
 const moves=['Shortlist',...stages,'Dismiss','Expired','Restore']
-const drafts=['Resume','Cover letter','Outreach']
+const drafts=['Resume','Cover letter','Outreach','Job description','Studio details']
 const channels=['LinkedIn jobs','Hiring posts','iimjobs','Indeed','India feed']
 const defaults={Sources:{"gmail":true,"linkedin":true,"naukri":true,"indeed":true,"iimjobs":true,"glassdoor":true,"posts":true,"employers":true,"other":true},Profile:{resumeName:'',resumeText:'',email:'',phone:'',name:'',headline:'',city:'',experience:0,leadership:0,roles:'',industries:'',locations:'',mode:'Any',minimum:0,target:0,exclude:'',skills:''},Board:{email:true,threshold:85,hours:72,rows:24},Apify:{enabled:true,cap:4,sources:channels,show:true}}
 const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max
@@ -71,7 +71,7 @@ function journal(data,rows){
    continue
   }
   if(action==='Request'){
-   data.requests.unshift({title:agent+' · '+agents[Number(agent)],status:finished?'Processed':'Queued',date:finished||date,detail:[title,note,result].filter(Boolean).join('\n'),url:link(url)})
+   data.requests.unshift({jobId:id,agentId:agent,title:agent+' · '+agents[Number(agent)],status:finished?'Processed':'Queued',date:finished||date,detail:[title,note,result].filter(Boolean).join('\n'),url:link(url)})
    continue
   }
   if(!records.has(id)&&link(url)&&hash(url)===id)records.set(id,{id,company,title,url,date,status:'Saved lead'})
@@ -84,14 +84,25 @@ function journal(data,rows){
   if(drafts.includes(action))data.versions[id+action]=event
   if(drafts.includes(action))docs.set(id+action,{...job,status:action,date,detail:note})
  }
+ for(const doc of docs.values())if(doc.status==='Studio details'){
+  const job=records.get(doc.id)
+  try{
+   const info=JSON.parse(doc.detail)
+   if(typeof info.company==='string'&&info.company.trim())job.company=info.company
+   if(typeof info.role==='string'&&info.role.trim())job.title=info.role
+   if(/^\d{4}-\d\d-\d\d$/.test(info.follow))job.follow=info.follow
+   if(/^\d{4}-\d\d-\d\d$/.test(info.applied))job.applied=info.applied
+  }catch{}
+ }
  data.saved=[];data.archive=[];data.jobs=[];data.applications=[...allApps]
  for(const job of records.values()){
   const s=states.get(job.id),action=s?.action
   if(original.has(job.id)){
    if(stages.includes(action))job.status=action
+   if(job.applied)job.date=job.applied
    continue
   }
-  else if(stages.includes(action))data.applications.unshift({...job,status:action,cloud:true,date:s.applied||s.date,detail:'Updated '+s.date+' IST'})
+  else if(stages.includes(action))data.applications.unshift({...job,status:action,cloud:true,date:job.applied||s.applied||s.date,detail:'Updated '+s.date+' IST'})
   else if(action==='Shortlist')data.saved.unshift({...job,status:'Shortlisted',date:s.date})
   else if(action==='Dismiss'||action==='Expired')data.archive.unshift({...job,title:s.title||job.title,company:s.company||job.company,date:s.date,status:action==='Dismiss'?'Dismissed':action})
   else data.jobs.push(job)
@@ -149,13 +160,27 @@ function board(ranges){
  }
  for(const r of review)if(!/outside window|run|exclu|closed|applied|expired|dismiss|reject|archiv/i.test(r[1]))add({title:r[3],company:r[2],place:r[4],status:r[1],detail:r[6],url:r[7],date:r[0],score:r[5],source:r[9],jd:r[17],apply:link(r[11])})
  for(const r of cloud)if(!/dismiss|closed|expired|applied|reject|hide/i.test(r[7]))add({title:r[2],company:'',source:r[1],place:r[3],detail:r[4],url:r[5],date:r[0],status:'Review'})
- for(const r of mail)add({title:r[2],company:r[3],place:r[4],url:r[5],date:r[0],status:'Email lead'})
- for(const r of posts.slice(1))add({title:String(r[4]||'').slice(0,100),source:'LinkedIn post',status:'Hiring signal',detail:[r[1],r[4]].join(' · '),url:r[2]})
+ for(const r of mail)add({title:r[2],company:r[3],place:r[4],url:r[5],date:r[0],jd:r[6]||'',detail:r[7]||'',status:'Email lead'})
+ for(const r of posts.slice(1))add({title:String(r[4]||'').slice(0,100),source:'LinkedIn post',status:'Hiring signal',jd:r[4],detail:[r[1],r[4]].join(' · '),url:r[2]})
  for(const r of apify.slice(1))add({title:r[2],company:r[3],place:r[4],source:r[0],status:'Apify',url:r[5],date:r[6]||r[7]})
  return {metrics:stats.slice(1).filter(r=>r[0]).map(r=>({title:r[0],detail:'Today '+r[1]+' · Yesterday '+r[2]+' · Week '+r[3]})),pipeline:outreach.slice(1).filter(r=>r[1]).map(r=>({title:r[1],company:r[0],detail:'Contact saved '+r[2]+' · Draft saved '+r[3]+' · Contacted '+r[4]})),jobs:jobs.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)),
  applications:apps.filter(r=>r[1]).map(r=>({title:r[1],company:r[0]||'Company unconfirmed',place:r[2],status:r[3],date:r[4],url:link(r[7])})),
  activity:events.filter(r=>r[5]).reverse().map(r=>({title:r[1]+' · '+r[2],status:r[3],detail:r[4],date:r[0]})),
  last:review.filter(r=>r[1]==='Run'&&/^NS-\d{8}-\d{2}-IST$/.test(r[10])).sort((a,b)=>b[10].localeCompare(a[10]))[0]?.[6]||''}
+}
+async function employerJD(raw){
+ const u=new URL(raw),parts=u.pathname.split('/').filter(Boolean)
+ let value
+ if(['boards.greenhouse.io','job-boards.greenhouse.io'].includes(u.hostname)&&/^[a-z0-9_-]+$/i.test(parts[0])&&parts[1]==='jobs'&&/^\d+$/.test(parts[2])){
+  value=(await get('https://boards-api.greenhouse.io/v1/boards/'+parts[0]+'/jobs/'+parts[2])).content
+ }else if(['jobs.lever.co','jobs.eu.lever.co'].includes(u.hostname)&&/^[a-z0-9_-]+$/i.test(parts[0])&&/^[a-f0-9-]{36}$/i.test(parts[1])){
+  const j=await get('https://api.'+(u.hostname==='jobs.eu.lever.co'?'eu.':'')+'lever.co/v0/postings/'+parts[0]+'/'+parts[1]+'?mode=json')
+  value=[j.descriptionPlain,...(j.lists||[]).map(x=>x.text+'\n'+x.content),j.additionalPlain].filter(Boolean).join('\n')
+ }else if(u.hostname==='jobs.ashbyhq.com'&&/^[a-z0-9_-]+$/i.test(parts[0])&&/^[a-f0-9-]{36}$/i.test(parts[1])){
+  const j=await get('https://api.ashbyhq.com/posting-api/job-board/'+parts[0])
+  value=j.jobs?.find(x=>x.jobUrl?.split('?')[0].endsWith('/'+parts[1]))?.descriptionPlain
+ }
+ return typeof value==='string'?value.replaceAll('&lt;','<').replaceAll('&gt;','>').replace(/<\/?(?:p|div|li|br)\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,' ').replaceAll('&amp;','&').replaceAll('&nbsp;',' ').replace(/\n\s*\n/g,'\n').trim().slice(0,24000):''
 }
 async function get(url,opt={}){
  const r=await fetch(url,{...opt,signal:AbortSignal.timeout(12000),redirect:'error'})
@@ -214,15 +239,25 @@ module.exports=async(req,res)=>{
   const result=await get('https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values:batchGet?'+params,{headers:{Authorization:'Bearer '+state.token}})
   const rows=result.valueRanges[sections.length].values
   const ctx=journal(board(result.valueRanges),rows)
+  if(!write&&q.has('description')){
+   const job=ctx.records.get(q.get('description'))
+   if(!job)return json(404,{error:'unknown'})
+   const jd=await employerJD(job.apply||job.url)
+   return jd?json(200,{jd}):json(422,{error:'paste'})
+  }
   if(!write)return json(200,{...ctx.data,edit:!!state.edit,remember:!!state.refresh})
   if(!state.edit)return json(403,{error:'readonly'})
-  const plan=prepare(req.body,ctx,rows)
-  if(!plan||plan.conflict)return json(plan?409:400,{error:'invalid'})
-  if(plan.duplicate)return json(200,{saved:true})
+  const batch=req.body?.items
+  if(batch&&(!Array.isArray(batch)||!batch.length||batch.length>6||new Set(batch.map(x=>x?.action)).size!==batch.length||new Set(batch.map(x=>x?.event)).size!==batch.length||batch.some(x=>!x||x.id!==batch[0].id||(!drafts.includes(x.action)&&!moves.includes(x.action)))||batch.filter(x=>moves.includes(x.action)).length>1))return json(400,{error:'invalid'})
+  const plans=(batch||[req.body]).map(x=>prepare(x,ctx,rows))
+  if(plans.some(p=>!p))return json(400,{error:'invalid'})
+  if(plans.every(p=>p.duplicate))return json(200,{saved:true})
+  if(plans.some(p=>p.conflict||p.duplicate))return json(409,{error:'conflict'})
+  const values=plans.map(p=>p.row)
   const base='https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values/'
   const headers={Authorization:'Bearer '+state.token,'Content-Type':'application/json'}
-  const receipt=await get(base+encodeURIComponent("'Northstar Actions'!A:K")+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS&includeValuesInResponse=true',{method:'POST',headers,body:JSON.stringify({values:[plan.row]})})
-  if(receipt.updates?.updatedData?.values?.[0]?.[1]!==plan.row[1])throw Error('Unable to verify')
+  const receipt=await get(base+encodeURIComponent("'Northstar Actions'!A:K")+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS&includeValuesInResponse=true',{method:'POST',headers,body:JSON.stringify({values})})
+  if(values.some((row,i)=>receipt.updates?.updatedData?.values?.[i]?.[1]!==row[1]))throw Error('Unable to verify')
   return json(200,{saved:true})
  }catch{return q.has('code')?redirect('/?access=denied'):json(502,{error:'unavailable'})}
 }

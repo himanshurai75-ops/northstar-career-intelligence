@@ -1,0 +1,18 @@
+const test=require('node:test'),assert=require('node:assert/strict'),zip=require('fflate'),kit=require('../public/kit')
+test('evidence and Word export preserve source and escape text',()=>{
+ const cv='Example Person\nLucknow\nEXPERIENCE\nLed a team of 30 in telehealth, improving service delivery & quality.\n• One\n• Two\n• Three'
+ const a=kit.compare('Need service delivery, telehealth and SQL',cv)
+ assert.deepEqual(a.missing,['sql'])
+ assert.equal(a.evidence.length,1)
+ for(const template of ['ATS','Executive','Compact']){
+  const pack=kit.compose('Head','Sample',cv,'Example Person',a,'Review',template)
+  assert.ok(!pack.Resume.includes('SQL'))
+  assert.ok(pack.Resume.includes('Led a team'))
+  assert.equal(pack.Resume.includes('Three'),template!=='Compact')
+  const buf=kit.docx(pack.Resume,zip,template)
+  const content=zip.strFromU8(zip.unzipSync(buf)['word/document.xml'])
+  assert.match(content,/&amp;/)
+  assert.match(kit.email('','Role',pack.Outreach,{'sample.docx':buf}),/X-Unsent: 1/)
+ }
+ assert.throws(()=>kit.email('a@example.org\nBcc: b@example.org','Role','Text',{}))
+})
