@@ -25,6 +25,11 @@ async function load(){
  try{
   const r=await fetch('/api/board',{cache:'no-store'})
   if(i!==seq)return
+  if(r.status===403){
+   const info=await r.json()
+   if(i===seq&&info.error==='domain'&&/^https:\/\/[a-z0-9.-]+$/.test(info.origin))return location.replace(info.origin+'/')
+   return
+  }
   if(r.status===503)return lock('Private access setup is pending. No personal records are displayed.',false)
   if(r.status===401)return lock(location.search.includes('denied')?'Access was declined. Use the authorised Google account.':'Sign in with your authorised Google account to read your Northstar workbook.',true)
   if(!r.ok)throw Error()

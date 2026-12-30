@@ -59,7 +59,10 @@ module.exports=async(req,res)=>{
  const redirect=url=>{res.statusCode=303;res.setHeader('Location',url);res.end()}
  const {NS_ORIGIN:origin,NS_OWNER:owner,GOOGLE_CLIENT_ID:client_id,GOOGLE_CLIENT_SECRET:client_secret,NS_SHEET:sheet,NS_SESSION_KEY:secret}=process.env
  if(!origin||!owner||!client_id||!client_secret||!sheet||!secret||!/^https:\/\/[a-z0-9.-]+$/.test(origin)||!/^[-\w]+$/.test(sheet)||!/^([0-9a-f]{64})$/i.test(secret))return json(503,{error:'setup'})
- if(req.headers.host!==new URL(origin).host)return json(403,{error:'domain'})
+ if(req.headers.host!==new URL(origin).host){
+  if(req.method==='GET'&&req.url==='/api/board?login')return redirect(origin+'/api/board?login')
+  return json(403,{error:'domain',origin})
+ }
  const key=Buffer.from(secret,'hex'), q=new URL(req.url,origin).searchParams
  const sid='__Host-ns',ttl=2700
  const state=open((req.headers.cookie||'').split(/;\s*/).find(x=>x.startsWith(sid+'='))?.slice(sid.length+1),key)
