@@ -21,7 +21,13 @@ async function verified(token,email){
 async function authenticate({input,invite,owner,cookie,json}){
  if(!ready())return json(503,{error:'disabled'})
  const {email,password,mode}=input||{}
- if(typeof email!=='string'||!invite||email.trim().toLowerCase()!==invite.email||blocked(invite.email)||invite.email===owner.toLowerCase())return json(403,{error:'invitation'})
+ if(!invite?.email||blocked(invite.email)||invite.email===owner.toLowerCase())return json(403,{error:'invitation'})
+ if(mode==='inspect'){
+  const [local,domain]=invite.email.split('@')
+  return json(200,{hint:local[0]+'•••'+(local.length>4?local.slice(-2):'')+'@'+domain})
+ }
+ // The server uses only the signed invitation address. Reject mismatches from older clients.
+ if(email!==undefined&&(typeof email!=='string'||email.trim().toLowerCase()!==invite.email))return json(403,{error:'invitation'})
  if(mode==='reset'){
   try{await firebase('sendOobCode',{requestType:'PASSWORD_RESET',email:invite.email})}
   catch(e){if(e.code!=='EMAIL_NOT_FOUND')return json(503,{error:'retry'})}
@@ -35,7 +41,8 @@ async function authenticate({input,invite,owner,cookie,json}){
   if(!account)return json(401,{error:'credentials'})
   if(account.emailVerified!==true){
    if(mode==='login')return json(200,{step:'unverified'})
-   await firebase('sendOobCode',{requestType:'VERIFY_EMAIL',idToken:auth.idToken})
+   try{await firebase('sendOobCode',{requestType:'VERIFY_EMAIL',idToken:auth.idToken})}
+   catch{return json(503,{error:'delivery'})}
    return json(200,{step:'verify'})
   }
   const ttl=Math.min(2700,Number(auth.expiresIn)-60,Math.floor((invite.exp-clock())/1000))

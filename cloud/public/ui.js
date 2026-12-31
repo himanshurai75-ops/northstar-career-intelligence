@@ -325,17 +325,23 @@ function memberSetup(info){
  button(box,'Sign out',()=>el('out').click())
 }
 async function emailForm(invite,id){
+ let hint
  try{
   const r=await fetch('/api/board?methods',{cache:'no-store'})
   if(!r.ok||!(await r.json()).email||id!==seq)return
- }catch{return}
+  const check=await fetch('/api/board?action&email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'inspect',invite})})
+  const info=await check.json()
+  if(id!==seq)return
+  if(info.error==='invitation')return lock('This invitation is invalid, expired or disabled. Ask the owner for a new link.',false)
+  if(!check.ok||!info.hint)throw Error()
+  hint=info.hint
+ }catch{if(id===seq)el('notice').textContent='Could not verify this invitation. Reload to try again.';return}
  el('notice').textContent='Keep this invitation for future sign-ins. Use the invited address. Signing in switches this browser to your private board.'
  const panel=el('setup')
  put(panel,'p','Google requires test-user access. Email works with any provider. Each method opens a separate board.')
  const form=put(panel,'form')
  put(form,'h3','Sign in with email')
- const email=put(put(form,'label','Invited email'),'input')
- email.type='email';email.required=true;email.autocomplete='username';email.maxLength=254
+ put(form,'p','Invited email · '+hint)
  const password=put(put(form,'label','Northstar password'),'input')
  password.type='password';password.autocomplete='current-password';password.maxLength=256
  put(form,'p','New here? Choose a unique password of at least 12 characters and select Create account.')
@@ -354,13 +360,13 @@ async function emailForm(invite,id){
   buttons.forEach(b=>b.disabled=true)
   status.textContent='Please wait…'
   try{
-   const body=JSON.stringify({invite,email:email.value,mode,password:mode==='reset'?undefined:password.value})
+   const body=JSON.stringify({invite,mode,password:mode==='reset'?undefined:password.value})
    password.value=''
    const res=await fetch('/api/board?action&email',{method:'POST',headers:{'Content-Type':'application/json'},body})
    const result=await res.json()
    if(id!==seq)return
    if(res.ok&&result.step==='ready'){history.replaceState(null,'','/#overview');location.reload();return}
-   status.textContent=({verify:'Open the verification email, then return to this invitation and sign in.',unverified:'Verify your email first. To resend the link, enter your password again and select Resend verification.',reset:'If registered, check your inbox for a reset link. Return here to sign in.',invitation:'Check the invited address or request a new invitation.',credentials:'Check your password. If already registered, sign in or reset your password.'})[result.step||result.error]||'Email access is unavailable. Try again later.'
+   status.textContent=({verify:'Open the verification email, then return to this invitation and sign in.',unverified:'Verify your email first. To resend the link, enter your password again and select Resend verification.',reset:'If registered, check your inbox for a reset link. Return here to sign in.',delivery:'Your account exists, but the verification email request failed. Re-enter your password and select Resend verification.',invitation:'The invitation expired or was disabled. Ask for a new link.',credentials:'Check your password. If already registered, sign in or reset your password.'})[result.step||result.error]||'Email access is unavailable. Try again later.'
   }catch{status.textContent='Connection failed. Please try again.'}
   finally{buttons.forEach(b=>b.disabled=false)}
  }
