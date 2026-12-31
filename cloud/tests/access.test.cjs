@@ -19,7 +19,7 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  let email='other@example.org'
  const writes=[]
  global.fetch=async (url,opt)=>({ok:true,json:async()=>url.includes(':append?')?(()=>{assert.match(url,/Northstar%20Actions.*valueInputOption=RAW/);const values=JSON.parse(opt.body).values;writes.push(...values);return {updates:{updatedData:{values}}}})():url.includes('token')?{access_token:'example',refresh_token:'mock',scope:'https://www.googleapis.com/auth/spreadsheets'}:url.includes('userinfo')?{email,email_verified:true}:{valueRanges:[
- [['Checked IST','','','','','','','','','','Job ID']], [['Time IST','','','','','Run ID']], [['Company','','','','','','','Listing'],['Acme','Director'],['','Unknown employer role']], [['Found IST','','','','','','','Review']], [['Received IST','','','','','Listing'],['now','test','Director','Acme','','https://example.org'],...Array.from({length:155},()=>['now','test','Director','Acme','','https://example.org']),['now','test','Head','Example','','https://example.org/job'],['now','test','Lead','Example','','javascript:alert(1)']], [['Dismissed IST','','Listing']],[["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"],...writes],[],[],[],[],[['Seen IST','','','','','','','Listing URL'],['','Example','Closed','','','No longer listed','','https://example.org/old']],[],[],[],[['Start IST','Finish IST','Status','Listings','Added','Emails','Notes'],['2026-12-31 12:19:43','','Partial','32','7','12','Pending'],['2026-12-29 07:15:00','','Completed']]
+ [['Checked IST','','','','','','','','','','Job ID']], [['Time IST','','','','','Run ID']], [['Company','','','','','','','Listing'],['Acme','Director'],['','Unknown employer role']], [['Found IST','','','','','','','Review']], [['Received IST','','','','','Listing'],['now','test','Director','Acme','','https://example.org'],...Array.from({length:155},()=>['now','test','Director','Acme','','https://example.org']),['now','test','Head and 12 more jobs','Example','','https://example.org/job'],['now','test','Lead','Example','','javascript:alert(1)']], [['Dismissed IST','','Listing']],[["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"],...writes],[],[],[],[],[['Seen IST','','','','','','','Listing URL'],['','Example','Closed','','','No longer listed','','https://example.org/old']],[],[],[],[['Start IST','Finish IST','Status','Listings','Added','Emails','Notes'],['2026-12-31 12:19:43','','Partial','32','7','12','Pending'],['2026-12-29 07:15:00','','Completed']]
  ].map(values=>({values}))}})
  const login=await call('?login&readonly'),state=new URL(login.Location).searchParams.get('state'),cookie=login['Set-Cookie'].split(';')[0]
  assert.equal((await call('?code=x&state=wrong',cookie)).Location,'/?access=denied')
@@ -37,6 +37,8 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal(initial.intake.added,'7')
  assert.ok(initial.mailWindow.count>150)
  assert.equal(initial.jobs[0].source,'test')
+ assert.equal(initial.jobs[0].needsReview,true)
+ assert.equal(initial.jobs[0].score,'')
  workspace=initial.workspace
  assert.equal(initial.applications.length,2)
  assert.equal(initial.agents.length,16)

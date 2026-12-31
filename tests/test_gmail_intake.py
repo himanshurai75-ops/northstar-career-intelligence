@@ -8,6 +8,17 @@ class GmailIntakeTests(unittest.TestCase):
     def row(self,src,ref,url,jd=''):
         return ['2026-12-20 10:00:00',src,'Head of Operations','Health','Mumbai',url,jd,'Preview',src+':'+ref]
 
+    def test_digest_quality(self):
+        rows=[self.row('LinkedIn Jobs',str(i),'https://www.linkedin.com/jobs/view/'+str(i),'Operations '*70) for i in range(12345678,12345682)]
+        rows[-1][2]='Director and 12 more jobs for you'
+        records,skipped=g.parse([g.HEADER]+rows)
+        self.assertEqual((len(records),skipped),(4,0))
+        for r in records.values():
+            self.assertTrue(r['needsReview'])
+            self.assertIsNone(g.rated(r,None)['score'])
+        records,_=g.parse([g.HEADER]+rows[:1]*3)
+        self.assertFalse(next(iter(records.values()))['needsReview'])
+
     def test_five_sources(self):
         rows=[self.row('LinkedIn Jobs','12345678','https://www.linkedin.com/comm/jobs/view/12345678/?trackingId=example'),
               self.row('Indeed','abcdef0123','https://in.indeed.com/rc/clk/dl?vjk=abcdef0123'),

@@ -27,3 +27,11 @@ test('overnight pause does not raise a missed supervisor run',()=>{
  assert.equal(global.NorthstarPipeline.runStatus(last,4,Date.parse('2026-12-31T01:45Z')),'Partial')
  assert.equal(global.NorthstarPipeline.runStatus(last,4,Date.parse('2026-12-31T02:31Z')),'Stale · Partial')
 })
+
+test('a missing supervisor receipt is visible after the grace period, including overnight',()=>{
+ const {missingSlot}=global.NorthstarPipeline
+ const event={module:'Supervisor',agent:'00',runId:'NS-20261231-11-IST'}
+ assert.equal(missingSlot([event],Date.parse('2026-12-31T13:44:00+05:30')),'')
+ assert.equal(missingSlot([event],Date.parse('2026-12-31T13:45:00+05:30')),'2026-12-31 13:00')
+ assert.equal(missingSlot([],Date.parse('2027-01-01T07:25:00+05:30')),'2026-12-31 21:00')
+})

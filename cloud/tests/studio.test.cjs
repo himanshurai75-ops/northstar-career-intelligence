@@ -34,3 +34,7 @@ test('multi-role digest subjects stay out of profile focus',()=>{
  const jobs=[{title:'COO at Example. 27 more Associate Director,healthcare operations jobs'}]
  assert.equal(kit.prioritize(jobs,{roles:'Director, Operations'})[0].priority,0)
 })
+test('ambiguous email titles cannot enter profile focus',()=>{
+ const [row]=kit.prioritize([{title:'Head of Operations',needsReview:true,score:100}],{roles:'Head of Operations'})
+ assert.equal(row.priority,0)
+})

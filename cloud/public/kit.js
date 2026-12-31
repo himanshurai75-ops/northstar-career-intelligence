@@ -63,6 +63,7 @@ const NorthstarKit=(()=>{
   const excluded=chunks(profile.exclude).map(x=>x.replace(/^unrelated /,''))
   const terms=[...new Set(roles.flatMap(t=>t.split(' ')).filter(t=>t.length>2&&!['head','manager','senior','general','associate','director','lead','chief','business','vice','president','the'].includes(t)))]
   return jobs.map(job=>{
+   if(job.needsReview)return {...job,priority:0,why:''}
    const title=clean(job.title),context=clean([job.company,job.title,job.jd?.slice(0,350)].join(' '))
    const functional=terms.find(t=>has(title,t))||(/\b(operations|ops|service delivery|customer experience|customer support|cx|telehealth|patient experience|clinic management|operational excellence)\b/.exec(title)?.[0])
    const salesOnly=excluded.includes('pure sales')&&has(title,'sales')&&!functional

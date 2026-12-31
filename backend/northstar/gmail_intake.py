@@ -18,6 +18,16 @@ LOCK=Lock()
 def usable(t):
     return 500<=len(t.strip())<=24000 and not t.strip().endswith(('...','…')) and not re.search(r'\b(view more|read more|see full description)\s*$',t,re.I)
 
+def flag_uncertain(records):
+    groups={}
+    for key,r in records.items():
+        fields=tuple(' '.join(str(r.get(k,'')).lower().split()) for k in ('received','source','title','company','location'))
+        groups.setdefault(fields,[]).append(key)
+        r['needsReview']=bool(re.search(r'\b(?:and|plus)\s+\d+\s+(?:more\s+)?jobs?\b|\b\d+\s+new jobs? for you\b',fields[2]))
+    for fields,keys in groups.items():
+        if all(fields[:3]) and len(keys)>=3:
+            for key in keys:records[key]['needsReview']=True
+
 def parse(rows):
     if not rows or rows[0][:9]!=HEADER:raise ValueError('Unexpected intake columns')
     records={}
@@ -36,6 +46,7 @@ def parse(rows):
             old=records.get(key)
             if not old or (bool(entry['jd']),entry['received'])>(bool(old['jd']),old['received']):records[key]=entry
         except (ValueError,TypeError,IndexError,AttributeError):skipped+=1
+    flag_uncertain(records)
     return records,skipped
 
 def load(path):
@@ -53,10 +64,11 @@ def save(folder,rows):
             r.update(jd=prev['jd'],origin=prev['origin'])
         r['retry']=prev.get('retry',0)
     old.update(data)
+    flag_uncertain(old)
     write(folder/'intake.cache',dict(rows=old,skipped=skipped,updated=time.time()))
 
 def rated(r,profile):
-    if not r['jd']:return dict(score=None,coverage=0,dimensions={})
+    if r.get('needsReview') or not r['jd']:return dict(score=None,coverage=0,dimensions={})
     industry=hits(profile.industries,norm(' '.join([r['company'],r['title'],r['jd']])))
     body=norm(r['company']+' '+r['title']+' '+r['jd'])
     if not industry and hits(['Healthcare','HealthTech','Digital Health'],norm(' '.join(profile.industries))) and re.search(r'\b(hospitals?|telemedicine|telehealth|patient care|clinical operations)\b',body):
@@ -68,6 +80,7 @@ def rated(r,profile):
 def report_table(folder,profile):
     data=load(folder/'intake.cache')
     rows=[['Received IST','Source','Title','Company','Location','Listing','JD status','Evidence points / 100','Coverage %','Evidence and gaps']]
+    flag_uncertain(data.get('rows',{}))
     for r in data.get('rows',{}).values():
         fit=rated(r,profile)
         if fit['score'] is None:continue
@@ -141,6 +154,7 @@ def register(api,private):
         profile=Profile(name=name,**prefs)
         folder=ALERTS/pid.hex
         data=load(folder/'intake.cache')
+        flag_uncertain(data.get('rows',{}))
         items=[dict(r,**rated(r,profile)) for r in data.get('rows',{}).values()]
         items.sort(key=lambda x:(x['score'] is not None,x['score'] or 0,x['received']),reverse=True)
         return dict(profile_key=pid.hex,items=items,updated=data.get('updated'),skipped=data.get('skipped',0),

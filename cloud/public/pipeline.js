@@ -97,5 +97,16 @@ function audit(names,events,now=Date.now()){
    detail:[last?.detail,other&&'Separate historical module: '+other.module].filter(Boolean).join(' · ')}
  })
 }
-root.NorthstarPipeline={render,bucket,due,csv,audit,runStatus}
+function missingSlot(events,now=Date.now()){
+ // Check the last slot whose 45-minute reporting grace period has ended.
+ const local=new Date(now+19800000-45*60000)
+ let hour=local.getUTCHours()
+ if(hour<7){local.setUTCDate(local.getUTCDate()-1);hour=21}
+ hour=Math.min(21,hour-(hour%2===0?1:0))
+ const day=local.toISOString().slice(0,10)
+ const hh=String(hour).padStart(2,'0')
+ const id='NS-'+day.replaceAll('-','')+'-'+hh+'-IST'
+ return events.some(e=>e.agent==='00'&&e.module==='Supervisor'&&e.runId===id)?'':day+' '+hh+':00'
+}
+root.NorthstarPipeline={missingSlot,render,bucket,due,csv,audit,runStatus}
 })(globalThis)

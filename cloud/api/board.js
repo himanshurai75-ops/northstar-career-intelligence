@@ -148,6 +148,20 @@ function prepare(input,ctx,rows){
  return {row:[time,event,id,action,job?.company||'',job?.title||'',job?.url||'',note,agent]}
 }
 
+function suspectMail(rows){
+ const groups=new Map(),suspect=new Set()
+ for(const r of rows){
+  const url=link(r[5])
+  if(!url)continue
+  if(/\b(?:and|plus)\s+\d+\s+(?:more\s+)?jobs?\b|\b\d+\s+new jobs? for you\b/i.test(r[2]))suspect.add(url)
+  if(!r[0]||!r[1]||!r[2])continue
+  const key=JSON.stringify(r.slice(0,5).map(s=>String(s).trim().toLowerCase().replace(/\s+/g,' ')))
+  if(!groups.has(key))groups.set(key,new Set())
+  groups.get(key).add(url)
+ }
+ for(const group of groups.values())if(group.size>=3)for(const url of group)suspect.add(url)
+ return suspect
+}
 function board(ranges){
  const [posts,apify,stats,outreach,shared=[],schedule=[],history=[],local=[],runs=[]]=ranges.slice(sections.length+1).map(x=>x.values||[])
  const [review,events,apps,cloud,mail,hidden]=sections.map(([, ,first,last,col],i)=>{
@@ -167,6 +181,7 @@ function board(ranges){
   if(/^(?:Archive|No longer listed|Closed|Expired|Dismissed|Applied|Withdrawn|On Hold|Rejected)$/i.test(r[5])){skip.add(url);continue}
   if(!meta.has(url))meta.set(url,r)
  }
+ const flagged=suspectMail(mail)
  const jobs=[]
  function add(r){
   r.title=String(r.title||'').trim()
@@ -178,6 +193,7 @@ function board(ranges){
    r.score=r.score||m[6]||''
    r.channel=m[9];r.source=r.source||m[1];r.published=m[8];r.company=r.company||m[3];r.place=r.place||m[4]
   }
+  if(flagged.has(r.url)&&r.status==='Email lead'){r.needsReview=true;r.score='';r.jd='';r.detail='Check the original listing. The email contains a digest headline or repeated details across different job IDs.'}
   skip.add(r.url);jobs.push(r)
  }
  for(const r of review)if(!/outside window|run|exclu|closed|applied|expired|dismiss|reject|archiv/i.test(r[1]))add({title:r[3],company:r[2],place:r[4],status:r[1],detail:r[6],url:r[7],date:r[0],score:r[5],source:r[9],jd:r[17],apply:link(r[11])})
@@ -188,7 +204,7 @@ function board(ranges){
  for(const r of meta.values())add({title:r[2],company:r[3],place:r[4],source:r[1],status:r[9]==='Gmail'?'Email lead':r[9]==='Apify'?'Apify':r[9]==='Employer'?'Listed':'Review',date:r[0],url:r[7]})
  const intake=runs[0]?.[0]==='Start IST'&&runs[0]?.[2]==='Status'&&runs[0]?.[6]==='Notes'
   ?runs.slice(1).filter(r=>r[0]).sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0]:null
- return {mailWindow:{count:Math.min(mail.length,1000),limited:mail.length>1000,oldest:mail[Math.min(mail.length,1000)-1]?.[0]},
+ return {mailWindow:{flagged:jobs.filter(r=>r.needsReview).length,count:Math.min(mail.length,1000),limited:mail.length>1000,oldest:mail[Math.min(mail.length,1000)-1]?.[0]},
  intake:intake?{date:intake[0],finish:intake[1],status:intake[2],added:intake[4],emails:intake[5],detail:String(intake[6]||'').slice(0,800)}:null,
  schedule:schedule.slice(1).filter(r=>r[0]).map(r=>({title:r[0],status:r[4],date:r[9]||r[3],detail:[r[1],r[2],r[7],r[6]?'Next '+r[6]:''].filter(Boolean).join(' · ')})),
  revisions:history.slice(1).filter(r=>r[2]).map(r=>({title:r[2],company:r[1],date:r[0],status:r[3],detail:'Desktop revision '+r[4]})),

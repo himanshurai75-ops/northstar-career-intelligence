@@ -406,6 +406,8 @@ function render(){
   const box=put(list,'article')
   put(box,'small','AUTOMATION HEALTH · IST')
   const supervisor=audit[0]
+  const missing=NorthstarPipeline.missingSlot?.(evidence)
+  if(missing)put(box,'strong','No supervisor receipt for '+missing+' IST. Coverage is unconfirmed.')
   put(box,'p',['Supervisor',supervisor.status,supervisor.date?.replace(/ IST$/,'')].filter(Boolean).join(' · '))
   const intake=d.intake
   const outcome=intake?NorthstarPipeline.runStatus(intake,10):'No run receipt'
@@ -415,6 +417,8 @@ function render(){
    put(info,'summary',(intake.emails||'—')+' emails checked · '+(intake.added||'—')+' rows added')
    put(info,'p',intake.detail||'No notes recorded.')
   }
+  const flagged=j.filter(r=>r.needsReview).length
+  if(flagged)put(box,'p',flagged+' email leads need a title check. They remain in Job alerts and are excluded from Profile focus.')
   if(d.mailWindow?.limited)put(box,'p','Showing the first '+d.mailWindow.count+' Gmail rows before filtering. Older records remain in the workbook.')
   if(page==='mail'||page==='schedule')put(box,'p','Stale means no supervisor record for 4 hours (with an overnight pause) or no Gmail intake record for 10 hours. Desktop schedules are tracked separately.')
  }
@@ -495,7 +499,7 @@ function render(){
  if(!rows.length&&!el('count').hidden)put(list,'p','No matching records in this view.')
  for(const r of rows.slice(0,limit)){
   const box=put(list,'article')
-  put(box,'small',[r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
+  put(box,'small',[r.needsReview?'Check listing title':r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
   put(box,'h2',r.title)
   put(box,'strong',[r.company,r.place,r.source].filter(Boolean).join(' · '))
   if(r.published)put(box,'p','Date evidence · '+r.published)

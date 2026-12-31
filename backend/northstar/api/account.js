@@ -1105,7 +1105,7 @@ async function renderGmailIntake(){
       for(const x of rows.slice(0,limit)){
         const box=node('article',''),app=knownApp(x),info=node('details','')
         box.append(node('small',x.source+' / '+stamp(x.received)+(app?' / Tracked: '+app.stage:'')+(suppressed(x)?' / Previously dismissed':'')),
-          node('h3',x.title),node('p',[x.company,x.location].filter(Boolean).join(' / ')),node('strong',x.score==null?'JD pending':x.score+'/100 points / '+x.coverage+'% coverage / '+x.origin))
+          node('h3',x.title),node('p',[x.company,x.location].filter(Boolean).join(' / ')),node('strong',x.needsReview?'Check listing title before scoring':x.score==null?'JD pending':x.score+'/100 points / '+x.coverage+'% coverage / '+x.origin))
         if(x.score!=null){
           info.append(node('summary','Review JD and score'))
           for(const [field,d] of Object.entries(x.dimensions))info.append(node('p',field+' — '+(d.fraction==null?'Unknown':Math.round(d.weight*d.fraction)+'/'+d.weight)+' · '+d.reason))
