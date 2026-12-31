@@ -1,3 +1,4 @@
+const emailAuth=require('../lib/email.cjs')
 const {randomBytes,createHash,createCipheriv,createDecipheriv}=require('node:crypto')
 const rnd=()=>randomBytes(32).toString('base64url')
 const hash=s=>createHash('sha256').update(s).digest('base64url')
@@ -270,9 +271,15 @@ module.exports=async(req,res)=>{
  const write=req.method==='POST'&&req.headers.origin===origin&&q.has('action')&&req.headers['content-type']?.split(';')[0]==='application/json'
  if(req.method!=='GET'&&!write)return json(405,{error:'method'})
  try{
+  if(!write&&q.has('methods'))return json(200,{email:emailAuth.ready()&&process.env.NS_MEMBERS_DISABLED!=='1'})
+  if(write&&q.has('email')){
+   const invite=open(req.body?.invite,key)
+   if(invite.kind!=='invite'||invite.origin!==origin||invite.admin!==owner||invite.epoch!==(process.env.NS_INVITE_EPOCH||'1')||process.env.NS_MEMBERS_DISABLED==='1')return json(403,{error:'invitation'})
+   return await emailAuth.authenticate({input:req.body,invite,owner,cookie,json})
+  }
   if(!write&&q.has('login')){
    const invite=q.has('invite')?open(q.get('invite'),key):null
-   if(invite&&(invite.kind!=='invite'||invite.origin!==origin||invite.admin!==owner||invite.epoch!==(process.env.NS_INVITE_EPOCH||'1')||process.env.NS_MEMBERS_DISABLED==='1'))return redirect('/?access=expired')
+   if(invite&&(emailAuth.blocked(invite.email)||invite.kind!=='invite'||invite.origin!==origin||invite.admin!==owner||invite.epoch!==(process.env.NS_INVITE_EPOCH||'1')||process.env.NS_MEMBERS_DISABLED==='1'))return redirect('/?access=expired')
    const state=rnd(),verifier=rnd()
    const edit=!q.has('readonly'),remember=edit&&!q.has('short')
    cookie({state,verifier,edit,remember,invite},600)
@@ -284,7 +291,7 @@ module.exports=async(req,res)=>{
    const user=await get('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}})
    const invite=state.invite
    const address=user.email?.toLowerCase()
-   if(user.email_verified!==true||!address||(invite?(!user.sub||invite.email!==address||invite.exp<=Date.now()||address===owner.toLowerCase()||!token.scope?.split(' ').includes(memberScope)):address!==owner.toLowerCase())){cookie({},0);return redirect('/?access=denied')}
+   if(user.email_verified!==true||!address||(invite?(emailAuth.blocked(address)||!user.sub||invite.email!==address||invite.exp<=Date.now()||address===owner.toLowerCase()||!token.scope?.split(' ').includes(memberScope)):address!==owner.toLowerCase())){cookie({},0);return redirect('/?access=denied')}
    const edit=!!invite||!!state.edit&&!!token.scope?.split(' ').includes('https://www.googleapis.com/auth/spreadsheets')
    const refresh=edit&&state.remember?token.refresh_token:undefined
    const seconds=Math.min(ttl,token.expires_in||ttl)
@@ -294,6 +301,9 @@ module.exports=async(req,res)=>{
   }
   const member=state.member===true
   if(!state.token||state.owner!==owner||(member?(!state.sub||!state.email||state.email===owner.toLowerCase()||!state.until||state.until<=Date.now()||state.epoch!==(process.env.NS_INVITE_EPOCH||'1')||process.env.NS_MEMBERS_DISABLED==='1'):state.sheet!==sheet))return json(401,{error:'login'})
+  const passwordMember=member&&state.provider==='password'
+  if(member&&emailAuth.blocked(state.email))return json(401,{error:'login'})
+  if(passwordMember&&!(await emailAuth.validSession(state))){cookie({},0);return json(401,{error:'login'})}
   if(state.refresh&&Date.now()>=state.renew-60000){
    const token=await get('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret,refresh_token:state.refresh,grant_type:'refresh_token'})}).catch(()=>null)
    if(!token?.access_token)return json(401,{error:'login'})
@@ -303,21 +313,22 @@ module.exports=async(req,res)=>{
    if(token.scope&&!token.scope.split(' ').includes(member?memberScope:'https://www.googleapis.com/auth/spreadsheets'))state.edit=false
    cookie(state,Math.max(1,Math.floor((state.exp-Date.now())/1000)))
   }
-  const workspace=hash(JSON.stringify(member?['member',origin,state.sub]:['owner',origin,owner,sheet]))
+  const workspace=hash(JSON.stringify(member?[passwordMember?'email':'member',origin,state.sub]:['owner',origin,owner,sheet]))
   if((write||q.has('description'))&&req.headers['x-ns-workspace']!==workspace)return json(409,{error:'workspace_changed'})
   if(write&&q.has('invite')){
    if(member||!state.edit||process.env.NS_MEMBERS_DISABLED==='1')return json(403,{error:'restricted'})
    const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():''
-   if(email===owner.toLowerCase()||email.length>254||!/^\S+@[^@\s]+\.[^@\s]+$/.test(email))return json(400,{error:'email'})
+   if(emailAuth.blocked(email)||email===owner.toLowerCase()||email.length>254||!/^\S+@[^@\s]+\.[^@\s]+$/.test(email))return json(400,{error:'email'})
    const exp=Date.now()+30*86400000
    const invitation=seal({kind:'invite',origin,admin:owner,email,exp,epoch:process.env.NS_INVITE_EPOCH||'1'},key)
    return json(200,{url:origin+'/#invite='+invitation,exp})
   }
-  let ctx,rows,appendUrl
+  let ctx,rows,appendUrl,personal
   if(member){
    if(write&&[req.body,...(Array.isArray(req.body?.items)?req.body.items:[])].some(x=>['Request','Sources','Apify','Board'].includes(x?.action)))return json(403,{error:'restricted'})
    let file
-   try{file=await resolveMember(state,workspace,sheet,write&&q.has('setup'))}catch{return json(424,{error:'private_drive'})}
+   if(passwordMember)file=personal=await emailAuth.workspace(state,header)
+   else try{file=await resolveMember(state,workspace,sheet,write&&q.has('setup'))}catch{return json(424,{error:'private_drive'})}
    if(!file)return json(428,{error:'setup_member',email:state.email,workspace})
    rows=file.values
    ctx=journal(personalBoard(),rows)
@@ -341,7 +352,7 @@ module.exports=async(req,res)=>{
    const jd=await employerJD(job.apply||job.url)
    return jd?json(200,{jd}):json(422,{error:'paste'})
   }
-  if(!write)return json(200,{...ctx.data,workspace,account:member?state.email:owner,member,until:state.until,edit:!!state.edit,remember:!!state.refresh})
+  if(!write)return json(200,{...ctx.data,workspace,passwordMember,emailAvailable:emailAuth.ready(),account:member?state.email:owner,member,until:state.until,edit:!!state.edit,remember:!!state.refresh})
   if(!state.edit)return json(403,{error:'readonly'})
   const batch=req.body?.items
   if(batch&&(!Array.isArray(batch)||!batch.length||batch.length>6||new Set(batch.map(x=>x?.action)).size!==batch.length||new Set(batch.map(x=>x?.event)).size!==batch.length||batch.some(x=>!x||x.id!==batch[0].id||(!drafts.includes(x.action)&&!moves.includes(x.action)))||batch.filter(x=>moves.includes(x.action)).length>1))return json(400,{error:'invalid'})
@@ -350,6 +361,7 @@ module.exports=async(req,res)=>{
   if(plans.every(p=>p.duplicate))return json(200,{saved:true})
   if(plans.some(p=>p.conflict||p.duplicate))return json(409,{error:'conflict'})
   const values=plans.map(p=>p.row)
+  if(personal){const status=await personal.append(values);return json(status,status===200?{saved:true}:{error:status===409?'conflict':'storage'})}
 
   const headers={Authorization:'Bearer '+state.token,'Content-Type':'application/json'}
   const receipt=await get(appendUrl+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS&includeValuesInResponse=true',{method:'POST',headers,body:JSON.stringify({values})})

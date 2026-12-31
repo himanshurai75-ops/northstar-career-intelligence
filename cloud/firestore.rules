@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /northstarUsers/{uid}/journal/{entry} {
+      function member() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.email_verified == true
+          && request.auth.token.firebase.sign_in_provider == 'password';
+      }
+      function valid() {
+        return request.resource.data.keys().hasOnly(['payload'])
+          && request.resource.data.payload is string
+          && request.resource.data.payload.size() <= 500000;
+      }
+      allow read: if member();
+      allow create: if member() && valid() && (entry == 'head' || entry.matches('[0-9]{10}'));
+      allow update: if member() && valid() && entry == 'head';
+    }
+  }
+}

@@ -282,18 +282,19 @@ function accountPanel(d){
  put(card,'small',d.member?'PRIVATE MEMBER WORKSPACE':'WORKSPACE OWNER')
  put(card,'h2',d.account)
  if(d.member){
-  put(card,'p','Private files stay in your Google Drive. Keep your invitation link to sign back in. Access ends '+new Date(d.until).toLocaleDateString()+'.')
+  put(card,'p',(d.passwordMember?'Your private board is stored in Firestore. Email sessions last up to 45 minutes.':'Private files stay in your Google Drive.')+' Keep your invitation link to sign back in. Access ends '+new Date(d.until).toLocaleDateString()+'.')
   put(card,'p','The pilot includes manual jobs, profile, résumé tools and application tracking. Scheduled searches, email alerts and agent requests are unavailable.')
   return
  }
  put(card,'p','Invite someone to a separate private board. Your jobs, drafts, Google account and scheduled services stay separate.')
  if(!d.edit){put(card,'p','Sign in with editing enabled to create invitations.');return}
- put(card,'p','Google sign-in is in testing. Add the guest address to Google Auth Platform → Audience → Test users before sharing a link. Guests must use that same Google account.')
- const form=put(card,'form'),input=put(put(form,'label','Guest Google email'),'input')
+ if(d.emailAvailable)put(card,'p','Members can use email and password with any email provider. Google and password sign-ins create separate boards. Choose one method and keep using it.')
+ put(card,'p','Google sign-in is in testing. Add the guest address to Google Auth Platform → Audience → Test users before sharing a link. This step applies only to Google sign-in.')
+ const form=put(card,'form'),input=put(put(form,'label',d.emailAvailable?'Guest email':'Guest Google email'),'input')
  input.type='email';input.required=true;input.maxLength=254
  const submit=put(form,'button','Create invitation link');submit.type='submit';submit.className='primary'
  const result=put(card,'div');result.setAttribute('role','status')
- put(card,'p','Link valid for 30 days for this Google address. No email is sent. Access expires automatically. Individual early revocation is unavailable.')
+ put(card,'p','Link valid for 30 days for this email address. No email is sent. Access expires automatically. Early access blocks require a server configuration change.')
  input.oninput=()=>result.replaceChildren()
  form.onsubmit=async e=>{
   e.preventDefault()
@@ -323,10 +324,52 @@ function memberSetup(info){
  },true)
  button(box,'Sign out',()=>el('out').click())
 }
+async function emailForm(invite,id){
+ try{
+  const r=await fetch('/api/board?methods',{cache:'no-store'})
+  if(!r.ok||!(await r.json()).email||id!==seq)return
+ }catch{return}
+ el('notice').textContent='Keep this invitation for future sign-ins. Use the invited address. Signing in switches this browser to your private board.'
+ const panel=el('setup')
+ put(panel,'p','Google requires test-user access. Email works with any provider. Each method opens a separate board.')
+ const form=put(panel,'form')
+ put(form,'h3','Sign in with email')
+ const email=put(put(form,'label','Invited email'),'input')
+ email.type='email';email.required=true;email.autocomplete='username';email.maxLength=254
+ const password=put(put(form,'label','Northstar password'),'input')
+ password.type='password';password.autocomplete='current-password';password.maxLength=256
+ put(form,'p','New here? Choose a unique password of at least 12 characters and select Create account.')
+ const buttons=[]
+ for(const [value,label] of Object.entries({login:'Sign in',register:'Create account',reset:'Reset password',resend:'Resend verification'})){
+  const b=put(form,'button',label);b.type='submit';b.value=value;buttons.push(b)
+  if(value==='login')b.className='primary'
+ }
+ const status=put(form,'p');status.setAttribute('role','status')
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  if(buttons[0].disabled)return
+  const mode=e.submitter?.value||'login'
+  if(mode!=='reset'&&!password.value){status.textContent='Enter your Northstar password.';return}
+  if(mode==='register'&&password.value.length<12){status.textContent='Choose at least 12 characters.';return}
+  buttons.forEach(b=>b.disabled=true)
+  status.textContent='Please wait…'
+  try{
+   const body=JSON.stringify({invite,email:email.value,mode,password:mode==='reset'?undefined:password.value})
+   password.value=''
+   const res=await fetch('/api/board?action&email',{method:'POST',headers:{'Content-Type':'application/json'},body})
+   const result=await res.json()
+   if(id!==seq)return
+   if(res.ok&&result.step==='ready'){history.replaceState(null,'','/#overview');location.reload();return}
+   status.textContent=({verify:'Open the verification email, then return to this invitation and sign in.',unverified:'Verify your email first. To resend the link, enter your password again and select Resend verification.',reset:'If registered, check your inbox for a reset link. Return here to sign in.',invitation:'Check the invited address or request a new invitation.',credentials:'Check your password. If already registered, sign in or reset your password.'})[result.step||result.error]||'Email access is unavailable. Try again later.'
+  }catch{status.textContent='Connection failed. Please try again.'}
+  finally{buttons.forEach(b=>b.disabled=false)}
+ }
+}
 function startBoard(){
  const invite=location.hash.match(/^#invite=([A-Za-z0-9_-]{40,1800})$/)
  if(!invite)return load()
  ++seq;clearTimeout(expiry)
+ emailForm(invite[1],seq)
  lock('You are invited to a separate Northstar workspace. Use the invited Google address. During testing, the owner must also register you with Google as a test user. This will switch the signed-in account in this browser. Keep this link for future sign-ins.',false)
  put(el('setup'),'a','Continue with Google').href='/api/board?login&invite='+invite[1]
 }
@@ -491,10 +534,10 @@ async function load(){
   if(r.status===424)return lock('Private Drive workspace unavailable. Check that Google Drive access is enabled and the original spreadsheet remains private, with one tab. Reopen your invitation to retry.',false)
   if(r.status===428){const info=await r.json();if(i===seq)memberSetup(info);return}
   if(r.status===503)return lock('Private access setup is pending. No personal records are displayed.',false)
-  if(r.status===401)return lock(location.search.includes('expired')?'Invitation expired or disabled. Ask the owner for a new link.':location.search.includes('denied')?'Access was declined. Use the authorised Google account.':'Sign in with your authorised Google account to read your Northstar workbook.',true)
+  if(r.status===401)return lock(location.search.includes('expired')?'Invitation expired or disabled. Ask the owner for a new link.':location.search.includes('denied')?'Access declined. Owners should use their authorised Google account. Guests must open their personal invitation link.':'Sign in with your authorised Google account to read your Northstar workbook.',true)
   if(!r.ok)throw Error()
   const next=await r.json();if(i!==seq)return
-  if(data&&data.workspace!==next.workspace)return lock('The Google account changed. Reload to open the active workspace.',false)
+  if(data&&data.workspace!==next.workspace)return lock('The signed-in account changed. Reload to open the active workspace.',false)
   if(dirty)return
   if(!data||data.settings.Board.rows!==next.settings.Board.rows)limit=next.settings.Board.rows
   data=next;el('home').hidden=el('out').hidden=false;el('gate').hidden=true
