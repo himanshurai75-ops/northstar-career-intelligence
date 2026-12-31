@@ -33,3 +33,12 @@ article>label{display:block;margin:14px 0 4px;font-weight:600}article>label sele
 .kitrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}.kitrow>*{flex:1;min-width:0}.kitrow input{flex:2}.kitrow button{margin:0}.kit summary{padding:12px 0;cursor:pointer;color:#076960;font-weight:600}.kit article>small{display:block;margin-bottom:8px}.kit select,.kit textarea{margin:6px 0}.kit textarea{resize:vertical;line-height:1.55;font-size:15px}.kit textarea[rows="14"]{min-height:350px}.kit .terms{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 16px}.terms span{padding:4px 9px;background:#e9f1f1;border-radius:7px;font-size:14px}.kit .notice:not(:empty){position:sticky;top:68px;background:#fcf2d9;color:#533e0f;padding:12px;z-index:1}.kit .fields{margin:6px 0;gap:6px}.kit article:first-child{border-top:4px solid #07897f}.kit strong{display:block;margin-top:10px}.kit input[type=checkbox]{width:20px}.kit [role=status]:empty{display:none}
 @media(max-width:650px){.kitrow input,.kitrow select{flex-basis:100%}.kitrow button{font-size:13px;padding:8px 3px}.kit .fields{grid-template-columns:1fr}.kit article{padding:13px}.kit textarea{font-size:16px}}
 #editor>input,article>input[type=search]{width:100%;margin-bottom:9px}article.kitrow select{min-width:125px}article.kitrow{margin-top:8px}article.kitrow button{flex:none}#side button:last-child{margin-bottom:32px}
+
+#side[hidden],#menu[hidden],#shade[hidden]{display:none}
+#collapseMenu{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;background:#0b2a40;border-radius:0;border-bottom:1px solid #315064;color:#ccf5ef;padding:12px 13px}
+#collapseMenu span{font-size:26px;line-height:1}
+#collapseMenu:hover,#collapseMenu:focus-visible{background:#17485e}
+#shade{position:fixed;inset:68px 0 0;z-index:2;background:#061d3080;border:0;border-radius:0;width:100%}
+#side{scroll-padding-top:54px;overscroll-behavior:contain}
+@media(min-width:741px){body.folded #content{max-width:1440px}}
+@media(max-width:410px){header img{display:none}header #menu,header #out{font-size:13px;padding:8px 6px}}

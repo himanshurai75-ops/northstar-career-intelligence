@@ -15,21 +15,33 @@ let folded=false
 try{folded=localStorage.getItem('ns.folded')==='1'}catch{}
 function drawer(on){
  const visible=narrow.matches?on:!folded
- el('side').classList.toggle('open',visible)
+ const side=el('side'),toggle=el('menu')
+ const restoreFocus=!visible&&side.contains(document.activeElement)
+ side.classList.toggle('open',visible)
+ side.hidden=side.inert=!visible
+ el('shade').hidden=!narrow.matches||!visible
  document.body.classList.toggle('folded',!visible)
- el('menu').setAttribute('aria-expanded',String(visible))
- el('menu').title=visible?'Collapse menu':'Expand menu'
+ toggle.setAttribute('aria-expanded',String(visible))
+ toggle.title=visible?'Collapse menu':'Show menu'
+ toggle.textContent=visible?'☰ Menu':'☰ Show menu'
+ if(restoreFocus)toggle.focus({preventScroll:true})
 }
-el('menu').onclick=()=>{
+function setMenu(open){
  if(!narrow.matches){
-  folded=!folded
+  folded=!open
   try{localStorage.setItem('ns.folded',folded?'1':'0')}catch{}
  }
- drawer(!el('side').classList.contains('open'))
+ drawer(open)
+ if(open&&narrow.matches)el('collapseMenu').focus()
 }
-narrow.onchange=()=>drawer(false)
+el('menu').onclick=()=>setMenu(el('side').hidden)
+el('collapseMenu').onclick=el('shade').onclick=()=>setMenu(false)
+narrow.addEventListener('change',()=>drawer(false))
 drawer(false)
-document.addEventListener('keydown',e=>{if(e.key==='Escape')drawer(false)})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!el('dialog').open&&!el('home').hidden&&!el('side').hidden&&
+    (narrow.matches||el('side').contains(e.target)||e.target===el('menu')))setMenu(false)
+})
 function go(key){if(busy)return;if(dirty&&!confirm('Discard your unsaved changes?')){history.replaceState(null,'','#'+page);return}
  dirty=false;page=key;limit=data?.settings.Board.rows||24;drawer(false);el('search').value='';el('flash').textContent='';render();window.scrollTo(0,0)}
 for(const [group,items] of Object.entries(groups)){
