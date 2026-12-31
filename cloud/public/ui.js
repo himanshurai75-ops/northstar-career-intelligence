@@ -43,10 +43,55 @@ document.addEventListener('keydown',e=>{
     (narrow.matches||el('side').contains(e.target)||e.target===el('menu')))setMenu(false)
 })
 function go(key){if(busy)return;if(dirty&&!confirm('Discard your unsaved changes?')){history.replaceState(null,'','#'+page);return}
- dirty=false;page=key;limit=data?.settings.Board.rows||24;drawer(false);el('search').value='';el('flash').textContent='';render();window.scrollTo(0,0)}
+ dirty=false;page=key
+ for(const [group,items] of Object.entries(groups))if(Object.hasOwn(items,key))expandGroup(group,true)
+ limit=data?.settings.Board.rows||24;drawer(false);el('search').value='';el('flash').textContent='';render();window.scrollTo(0,0)}
+const sections=new Map(),badges=new Map()
+function expandGroup(group,open){
+ const {head,panel}=sections.get(group)
+ panel.hidden=!open
+ head.setAttribute('aria-expanded',String(open))
+ try{localStorage.setItem('ns.section.'+group,open?'1':'0')}catch{}
+}
 for(const [group,items] of Object.entries(groups)){
- put(el('side'),'small',group)
- for(const [key,t] of Object.entries(items))button(el('side'),t,()=>{if(location.hash==='#'+key)go(key);else location.hash=key}).dataset.page=key
+ const head=button(el('side'),group,()=>expandGroup(group,panel.hidden))
+ head.className='sectionToggle'
+ const panel=put(el('side'),'div')
+ panel.id='modules-'+group
+ head.setAttribute('aria-controls',panel.id)
+ sections.set(group,{head,panel})
+ let open=group==='Workspace'||Object.hasOwn(items,page)
+ try{const v=localStorage.getItem('ns.section.'+group);if(v!==null)open=v==='1'}catch{}
+ expandGroup(group,open)
+ for(const [key,t] of Object.entries(items)){
+  const b=button(panel,t,()=>{if(location.hash==='#'+key)go(key);else location.hash=key})
+  b.dataset.page=key
+  b.setAttribute('aria-label',t)
+  const badge=put(b,'span')
+  badge.className='navCount'
+  badge.id='badge-'+key
+  badge.hidden=true
+  badges.set(key,badge)
+ }
+}
+let countedBoard,focusTotal
+function navCounts(d,sources){
+ if(countedBoard!==d){
+  focusTotal=NorthstarKit.prioritize(d.jobs,d.settings.Profile).filter(r=>r.priority>0).length
+  countedBoard=d
+ }
+ const totals={jobs:filters.has('jobs')&&!filters.get('jobs').focus?d.jobs.length:focusTotal,
+  pipeline:new Set([...d.saved,...d.applications].map(r=>r.id)).size}
+ for(const key of ['review','saved','applications','outreach','signals','activity','company','posts','mail','research','apify','archive','agents','requests','desktop','revisions']){
+  if(Array.isArray(sources[key]))totals[key]=sources[key].length
+ }
+ for(const [key,n] of Object.entries(totals)){
+  const badge=badges.get(key)
+  badge.hidden=false
+  badge.textContent=n.toLocaleString('en-IN')
+  badge.parentElement.setAttribute('aria-describedby',badge.id)
+  badge.parentElement.title=labels[key]+' · '+n+' before filters'+(key==='jobs'&&(!filters.has('jobs')||filters.get('jobs').focus)?' · Profile focus':'')
+ }
 }
 const tabs=[...document.querySelectorAll('[data-page]')]
 window.onhashchange=()=>go(Object.hasOwn(labels,location.hash.slice(1))?location.hash.slice(1):'overview')
@@ -245,6 +290,7 @@ function render(){
   if(pending)r.detail+=' · '+pending+' pending request(s)'
  }
  const sources={...d,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
+ navCounts(d,sources)
  const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(page==='overview'){
@@ -360,7 +406,7 @@ function render(){
  if(rows.length>limit)button(list,'Show more',()=>{limit+=data.settings.Board.rows;render()})
 }
 function lock(msg,login){
- dirty=false;dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
+ dirty=false;dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);countedBoard=null;data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
  el('list').replaceChildren();el('summary').textContent=el('search').value=el('count').textContent=''
  el('notice').textContent=msg;el('login').hidden=!login
 }

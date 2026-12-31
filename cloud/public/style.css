@@ -42,3 +42,11 @@ article>label{display:block;margin:14px 0 4px;font-weight:600}article>label sele
 #side{scroll-padding-top:54px;overscroll-behavior:contain}
 @media(min-width:741px){body.folded #content{max-width:1440px}}
 @media(max-width:410px){header img{display:none}header #menu,header #out{font-size:13px;padding:8px 6px}}
+
+#side .sectionToggle{display:flex;align-items:center;justify-content:space-between;color:#91e2cd;font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:750;padding:16px 12px;margin-top:7px;border-radius:0;border-top:1px solid #315064}
+#side .sectionToggle::after{content:"+";font-size:19px;line-height:1}
+#side .sectionToggle[aria-expanded=true]::after{content:"−"}
+#side [data-page]{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#f6fbfd}
+#side [data-page][aria-pressed=true]{color:#093038;background:#b7f1df;font-weight:700}
+#side .navCount{margin-left:auto;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+#side button:focus-visible{outline:2px solid #7edacb;outline-offset:-2px}
