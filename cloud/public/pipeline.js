@@ -108,5 +108,28 @@ function missingSlot(events,now=Date.now()){
  const id='NS-'+day.replaceAll('-','')+'-'+hh+'-IST'
  return events.some(e=>e.agent==='00'&&e.module==='Supervisor'&&e.runId===id)?'':day+' '+hh+':00'
 }
-root.NorthstarPipeline={missingSlot,render,bucket,due,csv,audit,runStatus}
+function coverageGaps(events,receipts,now=Date.now()){
+ const gaps=[],minute=60000,offset=330*minute
+ const today=Math.floor((now+offset)/86400000)*86400000-offset
+ const pending=e=>/^(started|working|claimed|running|in progress)\b/i.test(e.status)||(
+  /^partial$/i.test(e.status)&&/\b(started|verification pending)[. ]*$/i.test(e.detail))
+ for(const start of [today-86400000,today]){
+  for(const h of [7,9,11,13,15,17,19,21]){
+   const t=start+h*3600000
+   if(now-t<45*minute||now-t>=86400000)continue
+   const slot=new Date(t+offset).toISOString().slice(0,16).replace('T',' ')
+   const id='NS-'+slot.slice(0,10).replaceAll('-','')+'-'+slot.slice(11,13)+'-IST'
+   const rows=events.filter(e=>e.agent==='00'&&e.module==='Supervisor'&&e.runId===id)
+   if(!rows.length||rows.every(pending))gaps.push('Supervisor '+slot+(rows.length?' · start only':' · missing receipt'))
+  }
+  if(receipts)for(const h of [7,12,17,22]){
+   const t=start+(h*60+15)*minute
+   if(now-t<45*minute||now-t>=86400000)continue
+   const rows=receipts.filter(e=>stamp(e.date)>=t-10*minute&&stamp(e.date)<=t+45*minute)
+   if(!rows.length||rows.every(e=>pending(e)||!e.finish))gaps.push('Gmail '+new Date(t+offset).toISOString().slice(0,16).replace('T',' ')+(rows.length?' · finish unconfirmed':' · missing receipt'))
+  }
+ }
+ return gaps
+}
+root.NorthstarPipeline={coverageGaps,missingSlot,render,bucket,due,csv,audit,runStatus}
 })(globalThis)

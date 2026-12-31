@@ -35,3 +35,17 @@ test('a missing supervisor receipt is visible after the grace period, including 
  assert.equal(missingSlot([event],Date.parse('2026-12-31T13:45:00+05:30')),'2026-12-31 13:00')
  assert.equal(missingSlot([],Date.parse('2027-01-01T07:25:00+05:30')),'2026-12-31 21:00')
 })
+
+test('IST receipt gaps respect grace, pause, rollover and completed retries',()=>{
+ const {coverageGaps}=global.NorthstarPipeline
+ const event={agent:'00',module:'Supervisor',runId:'NS-20261231-17-IST',status:'Partial',detail:'Public posts started'}
+ const at=t=>Date.parse(t+'+05:30')
+ const gaps=coverageGaps([event],[],at('2026-12-31T17:59'))
+ assert.ok(gaps.includes('Supervisor 2026-12-31 17:00 · start only'))
+ assert.ok(!gaps.some(s=>s.includes('2026-12-31 17:15')))
+ assert.ok(coverageGaps([],[],at('2026-12-31T18:00')).includes('Gmail 2026-12-31 17:15 · missing receipt'))
+ assert.ok(!coverageGaps([],null,at('2026-12-31T18:00')).some(s=>s.startsWith('Gmail')))
+ const next=coverageGaps([event,{...event,detail:'Checked 12 sources'}],[{date:'2026-12-31 17:18:00',finish:'2026-12-31 17:21:00',status:'Failed'}],at('2027-01-01T01:00'))
+ assert.ok(!next.some(s=>s.includes('2026-12-31 17:')))
+ assert.ok(next.some(s=>s.includes('2026-12-31 22:15')))
+})

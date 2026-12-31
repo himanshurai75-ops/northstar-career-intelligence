@@ -408,8 +408,12 @@ function render(){
   const box=put(list,'article')
   put(box,'small','AUTOMATION HEALTH · IST')
   const supervisor=audit[0]
-  const missing=NorthstarPipeline.missingSlot?.(evidence)
-  if(missing)put(box,'strong','No supervisor receipt for '+missing+' IST. Coverage is unconfirmed.')
+  const gaps=NorthstarPipeline.coverageGaps(evidence,d.settings.Sources?.gmail===false?null:d.intakeHistory)
+  if(gaps.length){
+   const info=put(box,'details')
+   put(info,'summary',gaps.length+' scheduled checks without a final receipt in the last 24 hours')
+   for(const gap of gaps)put(info,'p',gap)
+  }
   put(box,'p',['Supervisor',supervisor.status,supervisor.date?.replace(/ IST$/,'')].filter(Boolean).join(' · '))
   const intake=d.intake
   const outcome=intake?NorthstarPipeline.runStatus(intake,10):'No run receipt'

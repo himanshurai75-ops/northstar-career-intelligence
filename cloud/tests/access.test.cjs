@@ -45,6 +45,16 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  const live=(await call('',auth)).body.ready
  assert.equal(live.length,1)
  assert.equal(live[0].apply,'https://example.org/jobs/543/apply')
+ const outcome=['2026-12-30 19:00','Rejected','TestCo','CX Head','Mumbai','','Gmail rejection yesterday','https://example.org/jobs/543','','Gmail','testco:543']
+ const sent=['2026-12-30 19:00','Applied','Example','Head','','','Sent application yesterday','','','Gmail','msg:123']
+ verifiedRows.push(outcome,sent,sent,[...sent.slice(0,2),'Acme','Director',...sent.slice(4,10),'msg:234'],
+  ['now','Rejected','Another','Other','','','Poor fit','','','Gmail','msg:345'])
+ const reconciled=(await call('',auth)).body
+ assert.equal(reconciled.applications.length,4)
+ assert.equal(reconciled.applications.find(r=>r.company==='Example').date,'')
+ assert.equal(reconciled.applications.find(r=>r.company==='TestCo').status,'Rejected')
+ assert.ok(!reconciled.jobs.some(r=>r.company==='TestCo'))
+ assert.equal(reconciled.ready.length,0)
  verifiedRows.length=0
  workspace=initial.workspace
  assert.equal(initial.applications.length,2)

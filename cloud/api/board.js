@@ -53,7 +53,7 @@ function validateConfig(action,note){
 function journal(data,rows){
  if(!rows||header.some((v,i)=>v!==rows[0]?.[i]))throw Error('Actions header')
  const records=new Map(),original=new Map(),states=new Map()
- const identify=r=>r.url?hash(r.url):hash(JSON.stringify([r.company,r.title,r.date,r.place]))
+ const identify=r=>r.id|| (r.url?hash(r.url):hash(JSON.stringify([r.company,r.title,r.date,r.place])))
  for(const r of [...data.jobs,...data.applications]){
   r.id=identify(r)
   records.set(r.id,r)
@@ -163,7 +163,7 @@ function suspectMail(rows){
  for(const group of groups.values())if(group.size>=3)for(const url of group)suspect.add(url)
  return suspect
 }
-function board(ranges){
+function board(ranges,actions){
  const [posts,apify,stats,outreach,shared=[],schedule=[],history=[],local=[],runs=[]]=ranges.slice(sections.length+1).map(x=>x.values||[])
  const [review,events,apps,cloud,mail,hidden]=sections.map(([, ,first,last,col],i)=>{
   const [head,...rows]=ranges[i].values
@@ -172,14 +172,51 @@ function board(ranges){
  })
  const clean=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ')
  const pair=(c,t)=>clean(c)+'|'+clean(t)
+ // Reconcile explicit email outcomes without editing the workbook or inventing application dates.
+ const listing=url=>{
+  const value=link(url)
+  if(!value)return ''
+  const u=new URL(value)
+  const id=/^(?:[\w-]+\.)*linkedin\.com$/i.test(u.hostname)&&u.pathname.match(/^\/jobs\/view\/(?:.*-)?(\d+)\/?$/)?.[1]
+  return id?'linkedin:'+id:value
+ }
  const omit=new Set([...hidden.map(r=>pair(r[1],r[2])),...apps.map(r=>pair(r[0],r[1]))])
- const skip=new Set(apps.map(r=>link(r[7])).filter(Boolean))
+ const skip=new Set(apps.map(r=>listing(r[7])).filter(Boolean))
+ const manual=new Map()
+ for(const [,event,id,action,c,t,url] of actions.slice(1)){
+  if(event&&moves.includes(action)&&link(url)&&hash(url)===id)manual.set(id,{action,key:pair(c,t),url:listing(url)})
+ }
+ const tracked=new Map()
+ for(const [id,m] of manual)if(stages.includes(m.action)||['Dismiss','Expired'].includes(m.action)){
+  tracked.set(m.key,id)
+  tracked.set(m.url,id)
+ }
+ const inferred=[],seen=new Set()
+ for(const r of review.slice().sort((a,b)=>String(b[0]).localeCompare(String(a[0])))){
+  const [,stage,company,title,place,,proof,url,,source,key]=r
+  if(!/^(Rejected|Applied|Expired|Closed|Dismissed)$/i.test(stage))continue
+  const ref=listing(url),k=pair(company,title)
+  const duplicate=omit.has(k)||(ref&&skip.has(ref))||seen.has(key)
+  if(ref)skip.add(ref)
+  if(clean(company)&&clean(title))omit.add(k)
+  if(key)seen.add(key)
+  if(duplicate||!clean(company)||!clean(title)||!clean(key)||clean(source)!=='gmail')continue
+  const rejected=stage==='Rejected'&&/^Gmail rejection\b/i.test(proof)
+  const sent=stage==='Applied'&&/^Sent application\b/i.test(proof)
+  const confirmed=stage==='Applied'&&/^Gmail acknowledg(?:e)?ment\b/i.test(proof)
+  if(!rejected&&!sent&&!confirmed)continue
+  const id=hash(link(url)||'review:'+key)
+  const prior=tracked.get(ref)||tracked.get(k)
+  if(prior&&(prior!==id||['Dismiss','Expired'].includes(manual.get(prior).action)))continue
+  inferred.push({id,company,title,place,status:stage,date:'',url:link(url),
+   source:'Supervisor · Gmail',detail:(rejected?'Rejection received':sent?'Application sent':'Application acknowledged')+' · Checked '+r[0]})
+ }
  if(shared.length&&(shared[0][0]!=='Seen IST'||shared[0][7]!=='Listing URL'))throw Error('Lead headers')
  const meta=new Map()
  for(const r of shared.slice(1)){
   const url=link(r[7])
   if(!url)continue
-  if(/^(?:Archive|No longer listed|Closed|Expired|Dismissed|Applied|Withdrawn|On Hold|Rejected)$/i.test(r[5])){skip.add(url);continue}
+  if(/^(?:Archive|No longer listed|Closed|Expired|Dismissed|Applied|Withdrawn|On Hold|Rejected)$/i.test(r[5])){skip.add(listing(url));continue}
   if(!meta.has(url))meta.set(url,r)
  }
  const flagged=suspectMail(mail)
@@ -188,14 +225,15 @@ function board(ranges){
   r.title=String(r.title||'').trim()
   r.url=link(r.url)
   const k=pair(r.company,r.title)
-  if(!r.title||!r.url||skip.has(r.url)||omit.has(k))return
+  if(!r.title||!r.url||skip.has(listing(r.url))||omit.has(k))return
   const m=meta.get(r.url)
   if(m){
    r.score=r.score||m[6]||''
    r.channel=m[9];r.source=r.source||m[1];r.published=m[8];r.company=r.company||m[3];r.place=r.place||m[4]
   }
   if(flagged.has(r.url)&&r.status==='Email lead'){r.needsReview=true;r.score='';r.jd='';r.detail='Check the original listing. The email contains a digest headline or repeated details across different job IDs.'}
-  skip.add(r.url);jobs.push(r)
+  if(omit.has(pair(r.company,r.title)))return
+  skip.add(listing(r.url));jobs.push(r)
  }
  for(const r of review)if(!/outside window|run|exclu|closed|applied|expired|dismiss|reject|archiv/i.test(r[1]))add({title:r[3],company:r[2],place:r[4],status:r[1],detail:r[6],url:r[7],date:r[0],score:r[5],source:r[9],jd:r[17],apply:link(r[11])})
  for(const r of cloud)if(!/dismiss|closed|expired|applied|reject|hide/i.test(r[7]))add({title:r[2],company:'',source:r[1],place:r[3],detail:r[4],url:r[5],date:r[0],status:'Review'})
@@ -203,15 +241,17 @@ function board(ranges){
  for(const r of posts.slice(1))add({title:String(r[4]||'').slice(0,100),source:'LinkedIn post',status:'Hiring signal',jd:r[4],detail:[r[1],r[4]].join(' · '),url:r[2]})
  for(const r of apify.slice(1))add({title:r[2],company:r[3],place:r[4],source:r[0],status:'Apify',url:r[5],date:r[6]||r[7]})
  for(const r of meta.values())add({title:r[2],company:r[3],place:r[4],source:r[1],status:r[9]==='Gmail'?'Email lead':r[9]==='Apify'?'Apify':r[9]==='Employer'?'Listed':'Review',date:r[0],url:r[7]})
- const intake=runs[0]?.[0]==='Start IST'&&runs[0]?.[2]==='Status'&&runs[0]?.[6]==='Notes'
-  ?runs.slice(1).filter(r=>r[0]).sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0]:null
+ const receipts=runs[0]?.[0]==='Start IST'&&runs[0]?.[2]==='Status'&&runs[0]?.[6]==='Notes'
+  ?runs.slice(1).filter(r=>r[0]).sort((a,b)=>String(b[0]).localeCompare(String(a[0]))):[]
+ const intake=receipts[0]
  return {mailWindow:{flagged:jobs.filter(r=>r.needsReview).length,count:Math.min(mail.length,1000),limited:mail.length>1000,oldest:mail[Math.min(mail.length,1000)-1]?.[0]},
+ intakeHistory:receipts.slice(0,50).map(r=>({date:r[0],status:r[2],finish:r[1]})),
  intake:intake?{date:intake[0],finish:intake[1],status:intake[2],added:intake[4],emails:intake[5],detail:String(intake[6]||'').slice(0,800)}:null,
  schedule:schedule.slice(1).filter(r=>r[0]).map(r=>({title:r[0],status:r[4],date:r[9]||r[3],detail:[r[1],r[2],r[7],r[6]?'Next '+r[6]:''].filter(Boolean).join(' · ')})),
  revisions:history.slice(1).filter(r=>r[2]).map(r=>({title:r[2],company:r[1],date:r[0],status:r[3],detail:'Desktop revision '+r[4]})),
  desktop:local.slice(1).filter(r=>r[0]).map(r=>({date:r[0],title:r[1],status:r[2],detail:r[3]})),
  metrics:stats.slice(1).filter(r=>r[0]).map(r=>({title:r[0],detail:'Today '+r[1]+' · Yesterday '+r[2]+' · Week '+r[3]})),pipeline:outreach.slice(1).filter(r=>r[1]).map(r=>({title:r[1],company:r[0],detail:'Contact saved '+r[2]+' · Draft saved '+r[3]+' · Contacted '+r[4]})),jobs:jobs.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)),
- applications:apps.filter(r=>r[1]).map(r=>({title:r[1],company:r[0]||'Company unconfirmed',place:r[2],status:r[3],date:r[4],url:link(r[7])})),
+ applications:[...inferred,...apps.filter(r=>r[1]).map(r=>({title:r[1],company:r[0]||'Company unconfirmed',place:r[2],status:r[3],date:r[4],url:link(r[7])}))],
  activity:events.filter(r=>r[5]).reverse().map(r=>({runId:r[5],title:String(r[1]).padStart(2,'0')+' · '+r[2],status:r[3],detail:r[4],date:r[0]})),
  last:review.filter(r=>r[1]==='Run'&&/^NS-\d{8}-\d{2}-IST$/.test(r[10])).sort((a,b)=>b[10].localeCompare(a[10]))[0]?.[6]||''}
 }
@@ -369,7 +409,7 @@ module.exports=async(req,res)=>{
   let result
   try{result=await read(full)}catch(e){if(e.status!==400)throw e;result=await read(params)}
   rows=result.valueRanges[sections.length].values
-  ctx=journal(board(result.valueRanges),rows)
+  ctx=journal(board(result.valueRanges,rows),rows)
   if(!write&&!q.has('description'))ctx.data.ready=readyToApply(ctx.data,result.valueRanges[0].values.slice(1))
   appendUrl=sheets+sheet+'/values/'+encodeURIComponent("'Northstar Actions'!A:K")
   }
