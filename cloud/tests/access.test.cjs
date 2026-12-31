@@ -2,9 +2,10 @@ const test=require('node:test'),assert=require('node:assert/strict'),api=require
 test('owner gate, wrong user, callback state, session, workbook read and logout',async()=>{
  const env=process.env,old=global.fetch
  try{
+ let workspace
  const call=async(url='',cookie='',method='GET',origin='https://example.org',host='example.org',body)=>{
  const res={setHeader(k,v){this[k]=v},end(v){this.body=v&&JSON.parse(v)}}
- await api({url:'/api/board'+url,method,body,headers:{'content-type':'application/json',cookie,origin,host}},res);return res
+ await api({url:'/api/board'+url,method,body,headers:{'x-ns-workspace':workspace,'content-type':'application/json',cookie,origin,host}},res);return res
  }
  delete env.NS_SESSION_KEY
  assert.equal((await call()).statusCode,503)
@@ -32,6 +33,7 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal((await call('?logout',auth,'POST','https://bad.example')).statusCode,405)
  assert.match((await call('?logout',auth,'POST'))['Set-Cookie'],/Max-Age=0/)
  const initial=(await call('',auth)).body
+ workspace=initial.workspace
  assert.equal(initial.applications.length,2)
  assert.equal(initial.agents.length,16)
  const edit=await call('?login&edit'),edcb=await call('?code=x&state='+new URL(edit.Location).searchParams.get('state'),edit['Set-Cookie'].split(';')[0]),session=edcb['Set-Cookie'].split(';')[0]

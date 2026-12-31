@@ -215,6 +215,42 @@ async function get(url,opt={}){
  if(!r.ok)throw Error('Remote request failed')
  return r.json()
 }
+const memberScope='https://www.googleapis.com/auth/drive.file'
+const drive='https://www.googleapis.com/drive/v3/files'
+const sheets='https://sheets.googleapis.com/v4/spreadsheets/'
+const mime='application/vnd.google-apps.spreadsheet'
+function privateFile(file,tag,ownerSheet){
+ if(!file||!/^[-\w]+$/.test(file.id||'')||file.id===ownerSheet||file.ownedByMe!==true||file.shared!==false||file.trashed||file.mimeType!==mime||file.appProperties?.northstar!==tag)throw Error('Private workspace required')
+ return file.id
+}
+async function resolveMember(state,tag,ownerSheet,create){
+ const headers={Authorization:'Bearer '+state.token,'Content-Type':'application/json'}
+ const fields='id,ownedByMe,shared,trashed,mimeType,appProperties'
+ const params=new URLSearchParams({q:"'me' in owners and trashed=false and appProperties has { key='northstar' and value='"+tag+"' }",fields:'nextPageToken,incompleteSearch,files('+fields+')',spaces:'drive',pageSize:2})
+ const results=await get(drive+'?'+params,{headers})
+ if(results.incompleteSearch||results.nextPageToken||!Array.isArray(results.files)||results.files.length>1)throw Error('Ambiguous workspace')
+ let file=results.files[0]
+ if(!file&&!create)return null
+ if(!file)file=await get(drive+'?fields='+fields,{headers,method:'POST',body:JSON.stringify({name:'Northstar Career Workspace',mimeType:mime,appProperties:{northstar:tag}})})
+ const id=privateFile(file,tag,ownerSheet)
+ const base=sheets+id
+ const book=await get(base+'?fields=sheets(properties(sheetId,title))',{headers})
+ if(book.sheets?.length!==1)throw Error('Unexpected worksheet count')
+ const title=book.sheets[0].properties.title
+ const range="'"+title.replaceAll("'","''")+"'!"
+ const url=base+'/values/'+encodeURIComponent(range+'A:K')
+ const {values=[]}=await get(url,{headers})
+ if(!values.length){
+  if(!create)return null
+  const check=await get(base+'/values/'+encodeURIComponent(range+'A1:K1')+'?valueInputOption=RAW&includeValuesInResponse=true',{headers,method:'PUT',body:JSON.stringify({values:[header]})})
+  if(!header.every((h,i)=>check.updatedData?.values?.[0]?.[i]===h))throw Error('Missing header')
+  values.push(header)
+ }
+ return {id,values,url}
+}
+function personalBoard(){
+ return {jobs:[],applications:[],activity:[],desktop:[],revisions:[],metrics:[],pipeline:[],schedule:[],captures:[],last:''}
+}
 module.exports=async(req,res)=>{
  res.setHeader('Cache-Control','private, no-store')
  const json=(code,v)=>{res.statusCode=code;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v))}
@@ -235,45 +271,77 @@ module.exports=async(req,res)=>{
  if(req.method!=='GET'&&!write)return json(405,{error:'method'})
  try{
   if(!write&&q.has('login')){
+   const invite=q.has('invite')?open(q.get('invite'),key):null
+   if(invite&&(invite.kind!=='invite'||invite.origin!==origin||invite.admin!==owner||invite.epoch!==(process.env.NS_INVITE_EPOCH||'1')||process.env.NS_MEMBERS_DISABLED==='1'))return redirect('/?access=expired')
    const state=rnd(),verifier=rnd()
    const edit=!q.has('readonly'),remember=edit&&!q.has('short')
-   cookie({state,verifier,edit,remember},600)
-   return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id,redirect_uri,scope:edit?scope.replace('.readonly',''):scope,response_type:'code',state,code_challenge:hash(verifier),code_challenge_method:'S256',...(remember?{access_type:'offline',prompt:'consent select_account'}:{prompt:'select_account'})}))
+   cookie({state,verifier,edit,remember,invite},600)
+   return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id,redirect_uri,scope:invite?'openid email '+memberScope:edit?scope.replace('.readonly',''):scope,response_type:'code',state,code_challenge:hash(verifier),code_challenge_method:'S256',...(remember?{access_type:'offline',prompt:'consent select_account'}:{prompt:'select_account'})}))
   }
   if(!write&&(q.has('code')||q.has('error'))){
    if(!state.state||state.state!==q.get('state')||!q.has('code'))return redirect('/?access=denied')
    const token=await get('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret,redirect_uri,code:q.get('code'),grant_type:'authorization_code',code_verifier:state.verifier})})
    const user=await get('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}})
-   if(user.email_verified!==true||user.email?.toLowerCase()!==owner.toLowerCase()){cookie({},0);return redirect('/?access=denied')}
-   const edit=!!state.edit&&!!token.scope?.split(' ').includes('https://www.googleapis.com/auth/spreadsheets')
+   const invite=state.invite
+   const address=user.email?.toLowerCase()
+   if(user.email_verified!==true||!address||(invite?(!user.sub||invite.email!==address||invite.exp<=Date.now()||address===owner.toLowerCase()||!token.scope?.split(' ').includes(memberScope)):address!==owner.toLowerCase())){cookie({},0);return redirect('/?access=denied')}
+   const edit=!!invite||!!state.edit&&!!token.scope?.split(' ').includes('https://www.googleapis.com/auth/spreadsheets')
    const refresh=edit&&state.remember?token.refresh_token:undefined
    const seconds=Math.min(ttl,token.expires_in||ttl)
-   cookie({token:token.access_token,owner,sheet,edit,refresh,renew:Date.now()+seconds*1000},refresh?604800:seconds)
+   const identity=invite?{member:true,sub:user.sub,email:address,until:invite.exp,epoch:invite.epoch}:{sheet}
+   cookie({token:token.access_token,owner,...identity,edit,refresh,renew:Date.now()+seconds*1000},Math.min(refresh?604800:seconds,invite?Math.floor((invite.exp-Date.now())/1000):604800))
    return redirect('/')
   }
-  if(!state.token||state.owner!==owner||state.sheet!==sheet)return json(401,{error:'login'})
+  const member=state.member===true
+  if(!state.token||state.owner!==owner||(member?(!state.sub||!state.email||state.email===owner.toLowerCase()||!state.until||state.until<=Date.now()||state.epoch!==(process.env.NS_INVITE_EPOCH||'1')||process.env.NS_MEMBERS_DISABLED==='1'):state.sheet!==sheet))return json(401,{error:'login'})
   if(state.refresh&&Date.now()>=state.renew-60000){
    const token=await get('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret,refresh_token:state.refresh,grant_type:'refresh_token'})}).catch(()=>null)
    if(!token?.access_token)return json(401,{error:'login'})
    state.token=token.access_token
    state.refresh=token.refresh_token||state.refresh
    state.renew=Date.now()+Math.min(ttl,token.expires_in||ttl)*1000
-   if(token.scope&&!token.scope.split(' ').includes('https://www.googleapis.com/auth/spreadsheets'))state.edit=false
+   if(token.scope&&!token.scope.split(' ').includes(member?memberScope:'https://www.googleapis.com/auth/spreadsheets'))state.edit=false
    cookie(state,Math.max(1,Math.floor((state.exp-Date.now())/1000)))
   }
+  const workspace=hash(JSON.stringify(member?['member',origin,state.sub]:['owner',origin,owner,sheet]))
+  if((write||q.has('description'))&&req.headers['x-ns-workspace']!==workspace)return json(409,{error:'workspace_changed'})
+  if(write&&q.has('invite')){
+   if(member||!state.edit||process.env.NS_MEMBERS_DISABLED==='1')return json(403,{error:'restricted'})
+   const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():''
+   if(email===owner.toLowerCase()||email.length>254||!/^\S+@[^@\s]+\.[^@\s]+$/.test(email))return json(400,{error:'email'})
+   const exp=Date.now()+30*86400000
+   const invitation=seal({kind:'invite',origin,admin:owner,email,exp,epoch:process.env.NS_INVITE_EPOCH||'1'},key)
+   return json(200,{url:origin+'/#invite='+invitation,exp})
+  }
+  let ctx,rows,appendUrl
+  if(member){
+   if(write&&[req.body,...(Array.isArray(req.body?.items)?req.body.items:[])].some(x=>['Request','Sources','Apify','Board'].includes(x?.action)))return json(403,{error:'restricted'})
+   let file
+   try{file=await resolveMember(state,workspace,sheet,write&&q.has('setup'))}catch{return json(424,{error:'private_drive'})}
+   if(!file)return json(428,{error:'setup_member',email:state.email,workspace})
+   rows=file.values
+   ctx=journal(personalBoard(),rows)
+   ctx.data.settings.Sources=Object.fromEntries(Object.keys(defaults.Sources).map(k=>[k,false]))
+   ctx.data.settings.Apify={enabled:false,cap:0,sources:[],show:false}
+   ctx.data.settings.Board={...defaults.Board,email:false}
+   appendUrl=file.url
+   if(write&&q.has('setup'))return json(200,{ready:true})
+  }else{
   const params=new URLSearchParams()
   for(const [tab,range] of sections)params.append('ranges',"'"+tab+"'!"+range)
   for(const name of ["'Northstar Actions'!A:K","'LinkedIn Shortlist'!A2:E500","'APIFY'!A1:H1000","'Northstar'!A1:D6","'Outreach'!A1:E1000","'All Leads'!A1:J6500","'Schedule'!A1:L20","'Application history'!A1:E500","'Local Activity'!A1:D1500"])params.append('ranges',name)
   const result=await get('https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values:batchGet?'+params,{headers:{Authorization:'Bearer '+state.token}})
-  const rows=result.valueRanges[sections.length].values
-  const ctx=journal(board(result.valueRanges),rows)
+  rows=result.valueRanges[sections.length].values
+  ctx=journal(board(result.valueRanges),rows)
+  appendUrl=sheets+sheet+'/values/'+encodeURIComponent("'Northstar Actions'!A:K")
+  }
   if(!write&&q.has('description')){
    const job=ctx.records.get(q.get('description'))
    if(!job)return json(404,{error:'unknown'})
    const jd=await employerJD(job.apply||job.url)
    return jd?json(200,{jd}):json(422,{error:'paste'})
   }
-  if(!write)return json(200,{...ctx.data,edit:!!state.edit,remember:!!state.refresh})
+  if(!write)return json(200,{...ctx.data,workspace,account:member?state.email:owner,member,until:state.until,edit:!!state.edit,remember:!!state.refresh})
   if(!state.edit)return json(403,{error:'readonly'})
   const batch=req.body?.items
   if(batch&&(!Array.isArray(batch)||!batch.length||batch.length>6||new Set(batch.map(x=>x?.action)).size!==batch.length||new Set(batch.map(x=>x?.event)).size!==batch.length||batch.some(x=>!x||x.id!==batch[0].id||(!drafts.includes(x.action)&&!moves.includes(x.action)))||batch.filter(x=>moves.includes(x.action)).length>1))return json(400,{error:'invalid'})
@@ -282,9 +350,9 @@ module.exports=async(req,res)=>{
   if(plans.every(p=>p.duplicate))return json(200,{saved:true})
   if(plans.some(p=>p.conflict||p.duplicate))return json(409,{error:'conflict'})
   const values=plans.map(p=>p.row)
-  const base='https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values/'
+
   const headers={Authorization:'Bearer '+state.token,'Content-Type':'application/json'}
-  const receipt=await get(base+encodeURIComponent("'Northstar Actions'!A:K")+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS&includeValuesInResponse=true',{method:'POST',headers,body:JSON.stringify({values})})
+  const receipt=await get(appendUrl+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS&includeValuesInResponse=true',{method:'POST',headers,body:JSON.stringify({values})})
   if(values.some((row,i)=>receipt.updates?.updatedData?.values?.[i]?.[1]!==row[1]))throw Error('Unable to verify')
   return json(200,{saved:true})
  }catch{return q.has('code')?redirect('/?access=denied'):json(502,{error:'unavailable'})}

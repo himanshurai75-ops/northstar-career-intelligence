@@ -94,7 +94,7 @@ function navCounts(d,sources){
  }
 }
 const tabs=[...document.querySelectorAll('[data-page]')]
-window.onhashchange=()=>go(Object.hasOwn(labels,location.hash.slice(1))?location.hash.slice(1):'overview')
+window.onhashchange=()=>location.hash.startsWith('#invite=')?startBoard():go(Object.hasOwn(labels,location.hash.slice(1))?location.hash.slice(1):'overview')
 const list=el('list'),dialog=el('dialog'),editor=el('editor')
 function modal(title){editor.replaceChildren();put(editor,'h2',title);if(!dialog.open)dialog.showModal()}
 el('close').onclick=()=>dialog.close()
@@ -111,7 +111,7 @@ async function save(job,action,note='',agent=''){
  const version=data.versions[id+(doc?action:'')]||'',event=crypto.randomUUID()
  const msg=dialog.open?put(editor,'p','Saving…'):el('flash');msg.textContent='Saving…'
  try{
-  const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action,agent,note,version,event})})
+  const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json','X-NS-Workspace':data.workspace},body:JSON.stringify({id,action,agent,note,version,event})})
   if(!r.ok){msg.textContent=r.status===409?'Changed elsewhere. Refresh first.':r.status===401?'Session expired. Copy your draft before signing back in.':'Save unconfirmed. Refresh before retrying.';return}
   dirty=false;dialog.close();await load()
   el('flash').textContent=action==='Request'?'Queued for a scheduled supervisor run. Check Requests for results.':'Saved in Northstar Actions · '+action
@@ -128,6 +128,7 @@ async function save(job,action,note='',agent=''){
  }catch{msg.textContent='Save unconfirmed. Refresh before retrying.'}finally{busy=false}
 }
 function request(agent,job){
+ if(data.member)return
  modal(data.agents[Number(agent)].title)
  put(editor,'p',(job?.title||'General request')+' · The supervisor processes one pending request per scheduled run. No applications or messages are sent.')
  const n=put(editor,'textarea');n.maxLength=1600;n.placeholder='Add context, criteria or a question';n.setAttribute('aria-label','Request details')
@@ -147,7 +148,7 @@ function studio(job,type){
  button(editor,'Download',()=>download(file,n.value))
  const print=put(editor,'pre')
  button(editor,'Print / PDF',()=>{print.textContent=n.value;window.print()})
- button(editor,'Request '+(type==='Outreach'?'Networker':'Resume Tailor'),()=>request(type==='Outreach'?'09':'08',job))
+ if(!data.member)button(editor,'Request '+(type==='Outreach'?'Networker':'Resume Tailor'),()=>request(type==='Outreach'?'09':'08',job))
 }
 function resumePanel(form,values,view){
  const panel=document.createElement('section');panel.className='resume';form.prepend(panel)
@@ -233,7 +234,7 @@ function configPanel(kind){
   field('mode','Work arrangement',['Any','Prefer remote or hybrid','Remote only','Hybrid only','On-site only'])
   for(const [k,l] of Object.entries({roles:'Target roles',industries:'Preferred industries',locations:'Preferred locations',skills:'Skills',exclude:'Exclude from search'}))field(k,l,'long')
   if(view){button(box,'Edit profile details',()=>location.hash='preferences',true);return}
-  put(form,'p','Use commas between items. The supervisor reads saved preferences on its next run. Contact details are for drafts only. Your sign-in and alert recipient stay unchanged.')
+  put(form,'p',data.member?'Use commas between items. Your details are used for profile matching and private drafts.':'Use commas between items. The supervisor reads saved preferences on its next run. Contact details are for drafts only. Your sign-in and alert recipient stay unchanged.')
  }else if(kind==='Sources'){
   const names={"gmail":"Gmail job alerts","linkedin":"LinkedIn Jobs","naukri":"Naukri","indeed":"Indeed","iimjobs":"iimjobs","glassdoor":"Glassdoor","posts":"Public LinkedIn hiring posts","employers":"Employer career pages and ATS","other":"Other boards and executive search"}
   put(controls,'small','Gmail intake · 07:15 / 12:15 / 17:15 / 22:15 IST').className='wide'
@@ -275,8 +276,66 @@ function configPanel(kind){
  }
 }
 
+const memberPages=new Set(['overview','jobs','saved','applications','pipeline','outreach','activity','docs','archive','analytics','profile','preferences','settings'])
+function accountPanel(d){
+ const card=put(list,'article')
+ put(card,'small',d.member?'PRIVATE MEMBER WORKSPACE':'WORKSPACE OWNER')
+ put(card,'h2',d.account)
+ if(d.member){
+  put(card,'p','Private files stay in your Google Drive. Keep your invitation link to sign back in. Access ends '+new Date(d.until).toLocaleDateString()+'.')
+  put(card,'p','The pilot includes manual jobs, profile, résumé tools and application tracking. Scheduled searches, email alerts and agent requests are unavailable.')
+  return
+ }
+ put(card,'p','Invite someone to a separate private board. Your jobs, drafts, Google account and scheduled services stay separate.')
+ if(!d.edit){put(card,'p','Sign in with editing enabled to create invitations.');return}
+ const form=put(card,'form'),input=put(put(form,'label','Guest Google email'),'input')
+ input.type='email';input.required=true;input.maxLength=254
+ const submit=put(form,'button','Create invitation link');submit.type='submit';submit.className='primary'
+ const result=put(card,'div');result.setAttribute('role','status')
+ put(card,'p','Link valid for 30 days for this Google address. No email is sent. Access expires automatically. Individual early revocation is unavailable.')
+ input.oninput=()=>result.replaceChildren()
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  submit.disabled=input.disabled=true
+  result.textContent='Creating invitation…'
+  try{
+   const r=await fetch('/api/board?action&invite',{method:'POST',headers:{'Content-Type':'application/json','X-NS-Workspace':d.workspace},body:JSON.stringify({email:input.value})})
+   if(!r.ok)throw Error()
+   const info=await r.json()
+   result.textContent='Share privately with '+input.value+' only. Expires '+new Date(info.exp).toLocaleDateString()+'.'
+   const output=put(result,'textarea');output.readOnly=true;output.value=info.url;output.setAttribute('aria-label','Private invitation link')
+   button(result,'Copy invitation',async e=>{try{await navigator.clipboard.writeText(output.value);e.target.textContent='Copied'}catch{output.select()}})
+  }catch{result.textContent='Unable to create an invitation. Check the address and refresh your session.'}
+  finally{submit.disabled=input.disabled=false}
+ }
+}
+function memberSetup(info){
+ lock('Signed in as '+info.email+'. Create a private Northstar spreadsheet in your Google Drive to start. Keep your invitation link for later sign-ins.',false)
+ const box=el('setup')
+ const b=button(box,'Create my workspace',async()=>{
+  b.disabled=true
+  try{
+   const r=await fetch('/api/board?action&setup',{method:'POST',headers:{'Content-Type':'application/json','X-NS-Workspace':info.workspace},body:'{}'})
+   if(!r.ok)throw Error()
+   await load()
+  }catch{el('notice').textContent='Could not verify setup. Reload before retrying.'}
+ },true)
+ button(box,'Sign out',()=>el('out').click())
+}
+function startBoard(){
+ const invite=location.hash.match(/^#invite=([A-Za-z0-9_-]{40,1800})$/)
+ if(!invite)return load()
+ ++seq;clearTimeout(expiry)
+ lock('You are invited to a separate Northstar workspace. Use the invited Google address. This will switch the signed-in account in this browser. Keep this link for future sign-ins.',false)
+ put(el('setup'),'a','Continue with Google').href='/api/board?login&invite='+invite[1]
+}
 function render(){
  if(!data)return
+ el('setup').replaceChildren()
+ el('identity').textContent=data.member?'PRIVATE BOARD · '+data.account:'CAREER INTELLIGENCE · V1.0'
+ if(data.member&&!memberPages.has(page))page='overview'
+ for(const b of tabs)b.hidden=data.member&&!memberPages.has(b.dataset.page)
+ for(const {head,panel} of sections.values())head.hidden=![...panel.children].some(b=>!b.hidden)
  el('menu').hidden=false;el('edit').hidden=data.edit
  for(const b of tabs)b.setAttribute('aria-pressed',String(b.dataset.page===page))
  el('title').textContent=labels[page]
@@ -293,9 +352,14 @@ function render(){
  navCounts(d,sources)
  const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
+ if(page==='overview'&&d.member){
+  el('summary').textContent='Your personal workspace · Manual tracking and Application Studio'
+  button(list,'Set up profile',()=>location.hash='preferences')
+  button(list,'Add job or post',manualLead,true)
+ }
  if(page==='overview'){
   const box=put(list,'article');put(box,'small','WORKSPACE')
-  for(const k of ['jobs','saved','applications','requests'])button(box,labels[k]+' · '+d[k].length,()=>location.hash=k)
+  for(const k of d.member?['jobs','saved','applications']:['jobs','saved','applications','requests'])button(box,labels[k]+' · '+d[k].length,()=>location.hash=k)
   put(box,'p','Last event · '+(d.activity[0]?.date||'Unknown')+' IST')
   const due=d.applications.filter(r=>r.follow&&r.follow<=new Date(Date.now()+19800000).toISOString().slice(0,10)&&!['Rejected','Accepted','Withdrawn'].includes(r.status))
   if(due.length)button(box,'Follow-ups due · '+due.length,()=>{filters.set('applications',{due:'Due now'});location.hash='applications'})
@@ -326,6 +390,8 @@ function render(){
  }
  if(page==='searches')button(list,'Request job search',()=>request('04'))
  if(page==='settings'){
+  accountPanel(d)
+  if(d.member){el('count').hidden=el('search').hidden=true;el('summary').textContent='Workspace access';return}
   button(list,'Edit career profile',()=>location.hash='preferences')
   button(list,'Manage Apify',()=>location.hash='apify')
   configPanel('Board')
@@ -397,15 +463,16 @@ function render(){
     button(editor,'Confirm dismissal',()=>save(r,'Dismiss',[reason.value,notes.value.trim()].filter(Boolean).join(' · ')),true)
    })
    button(box,'Expired',()=>save(r,'Expired'))
-   button(box,'Verify vacancy',()=>request('05',r))
+   if(!d.member)button(box,'Verify vacancy',()=>request('05',r))
   }
   button(box,'Application Studio',()=>launchStudio(r),true)
   button(box,'Outreach',()=>studio(r,'Outreach'))
-  button(box,'Research',()=>request('07',r))
+  if(!d.member)button(box,'Research',()=>request('07',r))
  }
  if(rows.length>limit)button(list,'Show more',()=>{limit+=data.settings.Board.rows;render()})
 }
 function lock(msg,login){
+ el('setup').replaceChildren();el('alternatives').hidden=!login;el('identity').textContent=''
  dirty=false;dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);countedBoard=null;data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
  el('list').replaceChildren();el('summary').textContent=el('search').value=el('count').textContent=''
  el('notice').textContent=msg;el('login').hidden=!login
@@ -420,10 +487,13 @@ async function load(){
    if(i===seq&&info.error==='domain'&&/^https:\/\/[a-z0-9.-]+$/.test(info.origin))return location.replace(info.origin+'/')
    return
   }
+  if(r.status===424)return lock('Private Drive workspace unavailable. Check that Google Drive access is enabled and the original spreadsheet remains private, with one tab. Reopen your invitation to retry.',false)
+  if(r.status===428){const info=await r.json();if(i===seq)memberSetup(info);return}
   if(r.status===503)return lock('Private access setup is pending. No personal records are displayed.',false)
-  if(r.status===401)return lock(location.search.includes('denied')?'Access was declined. Use the authorised Google account.':'Sign in with your authorised Google account to read your Northstar workbook.',true)
+  if(r.status===401)return lock(location.search.includes('expired')?'Invitation expired or disabled. Ask the owner for a new link.':location.search.includes('denied')?'Access was declined. Use the authorised Google account.':'Sign in with your authorised Google account to read your Northstar workbook.',true)
   if(!r.ok)throw Error()
   const next=await r.json();if(i!==seq)return
+  if(data&&data.workspace!==next.workspace)return lock('The Google account changed. Reload to open the active workspace.',false)
   if(dirty)return
   if(!data||data.settings.Board.rows!==next.settings.Board.rows)limit=next.settings.Board.rows
   data=next;el('home').hidden=el('out').hidden=false;el('gate').hidden=true
@@ -434,4 +504,4 @@ async function load(){
 el('search').oninput=render;el('refresh').onclick=()=>{if(!dirty||confirm('Discard unsaved changes and refresh?')){dirty=false;load()}}
 el('out').onclick=async()=>{++seq;clearTimeout(expiry);lock('Signing out…',false);try{if(!(await fetch('/api/board?logout',{method:'POST'})).ok)throw Error();location.replace('/')}catch{lock('Sign-out failed. Reload and retry.',false)}}
 window.addEventListener('pagehide',()=>{++seq;clearTimeout(expiry);lock('Checking access…',false)})
-window.addEventListener('pageshow',load)
+window.addEventListener('pageshow',startBoard)

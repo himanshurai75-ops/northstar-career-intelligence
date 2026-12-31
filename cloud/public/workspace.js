@@ -85,7 +85,7 @@ function applicationStudio(d){
   if(jd.value.trim()&&!confirm('Replace this description with the employer copy if available?'))return
   const btn=e.currentTarget;btn.disabled=true;const previous=jd.value;notice('Checking the employer listing…')
   try{
-   const r=await fetch('/api/board?description='+encodeURIComponent(job.id),{cache:'no-store'})
+   const r=await fetch('/api/board?description='+encodeURIComponent(job.id),{cache:'no-store',headers:{'X-NS-Workspace':data.workspace}})
    if(!r.ok)throw Error()
    const result=await r.json()
    if(jd.value!==previous||!jd.isConnected)return
@@ -166,12 +166,12 @@ function applicationStudio(d){
   busy=true;root.inert=true;send.disabled=true;feedback.textContent='Saving and checking your drafts…'
   for(const n of Object.values(fields))n.readOnly=true
   try{
-   const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})})
+   const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json','X-NS-Workspace':data.workspace},body:JSON.stringify({items})})
    if(r.status===409){feedback.textContent='Newer drafts exist. Download your edits before refreshing.';return}
    if(!r.ok)throw Error()
    const check=await fetch('/api/board',{cache:'no-store'})
    if(!check.ok)throw Error()
-   const next=await check.json()
+   const next=await check.json();if(next.workspace!==d.workspace)throw Error()
    if(!items.every(x=>next.versions[x.id+(fields[x.action]?x.action:'')]===x.event))throw Error()
    if(data===d&&page==='docs'&&studioId===job.id){dirty=false;data=next;render();el('flash').textContent='Saved and verified · '+items.map(i=>i.action).join(', ')}
   }catch{feedback.textContent='Save unconfirmed. Download a copy before refreshing.'}
@@ -208,6 +208,7 @@ function applicationStudio(d){
   }catch{feedback.textContent='Could not prepare email. No message was sent.'}
  })
  button(footer,'Print / PDF',()=>{if(!area[studioTab].value.trim())return;modal('Print '+studioTab);put(editor,'pre',area[studioTab].value);window.print();dialog.close()})
+ if(d.member)return
  const agents=put(root,'article');put(agents,'h2','Agent review')
  put(agents,'p','Save your edits first. Requests are processed on scheduled runs. Results appear here and in Requests.')
  for(const [id,name] of [['05','Verify vacancy'],['08','Tailor résumé'],['09','Research outreach']]){
@@ -279,7 +280,7 @@ function manualLead(){
   if(!role.value.trim()){msg.textContent='Enter the job title.';return}
   submit.disabled=true
   try{
-   const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:crypto.randomUUID(),action:'Manual lead',title:role.value,company:org.value,url:link.href,note:jd.value})})
+   const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json','X-NS-Workspace':data.workspace},body:JSON.stringify({event:crypto.randomUUID(),action:'Manual lead',title:role.value,company:org.value,url:link.href,note:jd.value})})
    if(!r.ok)throw Error()
    await load()
    const job=data.jobs.find(r=>r.url===link.href)
