@@ -67,16 +67,35 @@ function render(host,rows,actions){
  }
  q.oninput=view.onchange=draw;draw()
 }
-function audit(names,events){
+// Workbook timestamps without an offset are India local time. Desktop ISO values carry an offset.
+function stamp(value){
+ const raw=String(value||'').trim().replace(/ IST$/,'')
+ if(!raw)return NaN
+ return Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$/.test(raw)?raw.replace(' ','T')+'+05:30':raw)
+}
+function runStatus(event,maxHours,now=Date.now()){
+ if(!event)return 'No matching event'
+ const age=now-stamp(event.date)
+ const status=String(event.status||'').trim()
+ const outcome=/^(started|working|claimed|running|in progress|earlier claim)\b/i.test(status)?'Started · outcome unconfirmed':status||'Outcome missing'
+ if(!Number.isFinite(age)||age< -300000)return 'Time unconfirmed · '+outcome
+ // The last supervisor slot is 21:00 IST. Allow its receipt through 08:00 next day.
+ const local=new Date(stamp(event.date)+19800000)
+ const overnight=maxHours===4&&local.getUTCHours()*60+local.getUTCMinutes()>=1245
+ const deadline=overnight?Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate()+1,2,30):0
+ if(maxHours&&age>maxHours*3600000&&now>deadline)return 'Stale · '+outcome
+ return outcome
+}
+function audit(names,events,now=Date.now()){
  return names.map((name,i)=>{
   const agent=String(i).padStart(2,'0')
-  const all=events.filter(e=>e.agent===agent).sort((a,b)=>String(b.date).localeCompare(String(a.date)))
+  const all=events.filter(e=>e.agent===agent).sort((a,b)=>(stamp(b.date)||0)-(stamp(a.date)||0))
   const last=all.find(e=>e.module===name||(agent==='06'&&e.module==='Scorer'))
   const other=all.find(e=>e.module&&e.module!==name&&e.module!==last?.module)
   return {agent,title:agent+' · '+name,date:last?.date,
-   status:!last?'No matching event':/working|claimed|running/i.test(last.status)?'Started · outcome unconfirmed':last.status||'Outcome missing',
+   status:last?runStatus(last,agent==='00'?4:0,now):'No matching event',
    detail:[last?.detail,other&&'Separate historical module: '+other.module].filter(Boolean).join(' · ')}
  })
 }
-root.NorthstarPipeline={render,bucket,due,csv,audit}
+root.NorthstarPipeline={render,bucket,due,csv,audit,runStatus}
 })(globalThis)

@@ -402,6 +402,22 @@ function render(){
  navCounts(d,sources)
  const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
+ if(!d.member&&['overview','activity','agents','mail','schedule'].includes(page)){
+  const box=put(list,'article')
+  put(box,'small','AUTOMATION HEALTH · IST')
+  const supervisor=audit[0]
+  put(box,'p',['Supervisor',supervisor.status,supervisor.date?.replace(/ IST$/,'')].filter(Boolean).join(' · '))
+  const intake=d.intake
+  const outcome=intake?NorthstarPipeline.runStatus(intake,10):'No run receipt'
+  put(box,'p',['Gmail intake',outcome,intake?.date,d.settings.Sources?.gmail===false?'Currently paused':''].filter(Boolean).join(' · '))
+  if(intake){
+   const info=put(box,'details')
+   put(info,'summary',(intake.emails||'—')+' emails checked · '+(intake.added||'—')+' rows added')
+   put(info,'p',intake.detail||'No notes recorded.')
+  }
+  if(d.mailWindow?.limited)put(box,'p','Showing the first '+d.mailWindow.count+' Gmail rows before filtering. Older records remain in the workbook.')
+  if(page==='mail'||page==='schedule')put(box,'p','Stale means no supervisor record for 4 hours (with an overnight pause) or no Gmail intake record for 10 hours. Desktop schedules are tracked separately.')
+ }
  if(page==='overview'&&d.member){
   el('summary').textContent='Your personal workspace · Manual tracking and Application Studio'
   button(list,'Set up profile',()=>location.hash='preferences')

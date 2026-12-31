@@ -13,3 +13,17 @@ test('mismatched agent roles and start records do not establish completion',()=>
  assert.equal(result[1].status,'No matching event')
  assert.match(result[1].detail,/Planner/)
 })
+test('IST freshness and truthful run outcomes across both boards',()=>{
+ const now=Date.parse('2026-12-31T07:30:00Z')
+ const {runStatus}=global.NorthstarPipeline
+ assert.equal(runStatus({date:'2026-12-31 10:59 IST',status:'Partial'},4,now),'Partial')
+ assert.equal(runStatus({date:'2026-12-31 07:00:00',status:'Completed'},4,now),'Stale · Completed')
+ assert.match(runStatus({date:'bad',status:'Completed'},4,now),/Time unconfirmed/)
+ const event={module:'Supervisor',agent:'00',date:'2026-12-31 11:00 IST',status:'Started'}
+ assert.match(audit(['Supervisor'],[event,{...event,date:'2026-12-31T05:00:00Z',status:'Completed'}],now)[0].status,/outcome unconfirmed/)
+})
+test('overnight pause does not raise a missed supervisor run',()=>{
+ const last={date:'2026-12-30 20:58 IST',status:'Partial'}
+ assert.equal(global.NorthstarPipeline.runStatus(last,4,Date.parse('2026-12-31T01:45Z')),'Partial')
+ assert.equal(global.NorthstarPipeline.runStatus(last,4,Date.parse('2026-12-31T02:31Z')),'Stale · Partial')
+})

@@ -20,7 +20,7 @@ const sections=[
  ['Agent Review','W1:AB2000','Time IST','Run ID',5],
  ['Applications','A1:H1000','Company','Listing',7],
  ['Cloud Review','A1:H500','Found IST','Review',7],
- ['Gmail Intake','A1:H151','Received IST','Listing',5],
+ ['Gmail Intake','A1:H1002','Received IST','Listing',5],
  ['Dismissed','A1:F1000','Dismissed IST','Listing',2]
 ]
 const link=s=>{try{let u=new URL(s);if(u.protocol==='https:'&&!u.username&&!u.password)return u.href}catch{}return ''}
@@ -149,7 +149,7 @@ function prepare(input,ctx,rows){
 }
 
 function board(ranges){
- const [posts,apify,stats,outreach,shared=[],schedule=[],history=[],local=[]]=ranges.slice(sections.length+1).map(x=>x.values||[])
+ const [posts,apify,stats,outreach,shared=[],schedule=[],history=[],local=[],runs=[]]=ranges.slice(sections.length+1).map(x=>x.values||[])
  const [review,events,apps,cloud,mail,hidden]=sections.map(([, ,first,last,col],i)=>{
   const [head,...rows]=ranges[i].values
   if(head[0]!==first||head[col]!==last)throw Error('Schema')
@@ -182,16 +182,20 @@ function board(ranges){
  }
  for(const r of review)if(!/outside window|run|exclu|closed|applied|expired|dismiss|reject|archiv/i.test(r[1]))add({title:r[3],company:r[2],place:r[4],status:r[1],detail:r[6],url:r[7],date:r[0],score:r[5],source:r[9],jd:r[17],apply:link(r[11])})
  for(const r of cloud)if(!/dismiss|closed|expired|applied|reject|hide/i.test(r[7]))add({title:r[2],company:'',source:r[1],place:r[3],detail:r[4],url:r[5],date:r[0],status:'Review'})
- for(const r of mail)add({title:r[2],company:r[3],place:r[4],url:r[5],date:r[0],jd:r[6]||'',detail:r[7]||'',status:'Email lead'})
+ for(const r of mail.slice(0,1000))add({channel:'Gmail',source:r[1],title:r[2],company:r[3],place:r[4],url:r[5],date:r[0],jd:r[6]||'',detail:r[7]||'',status:'Email lead'})
  for(const r of posts.slice(1))add({title:String(r[4]||'').slice(0,100),source:'LinkedIn post',status:'Hiring signal',jd:r[4],detail:[r[1],r[4]].join(' · '),url:r[2]})
  for(const r of apify.slice(1))add({title:r[2],company:r[3],place:r[4],source:r[0],status:'Apify',url:r[5],date:r[6]||r[7]})
  for(const r of meta.values())add({title:r[2],company:r[3],place:r[4],source:r[1],status:r[9]==='Gmail'?'Email lead':r[9]==='Apify'?'Apify':r[9]==='Employer'?'Listed':'Review',date:r[0],url:r[7]})
- return {schedule:schedule.slice(1).filter(r=>r[0]).map(r=>({title:r[0],status:r[4],date:r[9]||r[3],detail:[r[1],r[2],r[7],r[6]?'Next '+r[6]:''].filter(Boolean).join(' · ')})),
+ const intake=runs[0]?.[0]==='Start IST'&&runs[0]?.[2]==='Status'&&runs[0]?.[6]==='Notes'
+  ?runs.slice(1).filter(r=>r[0]).sort((a,b)=>String(b[0]).localeCompare(String(a[0])))[0]:null
+ return {mailWindow:{count:Math.min(mail.length,1000),limited:mail.length>1000,oldest:mail[Math.min(mail.length,1000)-1]?.[0]},
+ intake:intake?{date:intake[0],finish:intake[1],status:intake[2],added:intake[4],emails:intake[5],detail:String(intake[6]||'').slice(0,800)}:null,
+ schedule:schedule.slice(1).filter(r=>r[0]).map(r=>({title:r[0],status:r[4],date:r[9]||r[3],detail:[r[1],r[2],r[7],r[6]?'Next '+r[6]:''].filter(Boolean).join(' · ')})),
  revisions:history.slice(1).filter(r=>r[2]).map(r=>({title:r[2],company:r[1],date:r[0],status:r[3],detail:'Desktop revision '+r[4]})),
  desktop:local.slice(1).filter(r=>r[0]).map(r=>({date:r[0],title:r[1],status:r[2],detail:r[3]})),
  metrics:stats.slice(1).filter(r=>r[0]).map(r=>({title:r[0],detail:'Today '+r[1]+' · Yesterday '+r[2]+' · Week '+r[3]})),pipeline:outreach.slice(1).filter(r=>r[1]).map(r=>({title:r[1],company:r[0],detail:'Contact saved '+r[2]+' · Draft saved '+r[3]+' · Contacted '+r[4]})),jobs:jobs.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)),
  applications:apps.filter(r=>r[1]).map(r=>({title:r[1],company:r[0]||'Company unconfirmed',place:r[2],status:r[3],date:r[4],url:link(r[7])})),
- activity:events.filter(r=>r[5]).reverse().map(r=>({title:r[1]+' · '+r[2],status:r[3],detail:r[4],date:r[0]})),
+ activity:events.filter(r=>r[5]).reverse().map(r=>({runId:r[5],title:String(r[1]).padStart(2,'0')+' · '+r[2],status:r[3],detail:r[4],date:r[0]})),
  last:review.filter(r=>r[1]==='Run'&&/^NS-\d{8}-\d{2}-IST$/.test(r[10])).sort((a,b)=>b[10].localeCompare(a[10]))[0]?.[6]||''}
 }
 async function employerJD(raw){
@@ -213,7 +217,7 @@ async function employerJD(raw){
 }
 async function get(url,opt={}){
  const r=await fetch(url,{...opt,signal:AbortSignal.timeout(12000),redirect:'error'})
- if(!r.ok)throw Error('Remote request failed')
+ if(!r.ok)throw Object.assign(Error('Remote request failed'),{status:r.status})
  return r.json()
 }
 const memberScope='https://www.googleapis.com/auth/drive.file'
@@ -341,7 +345,12 @@ module.exports=async(req,res)=>{
   const params=new URLSearchParams()
   for(const [tab,range] of sections)params.append('ranges',"'"+tab+"'!"+range)
   for(const name of ["'Northstar Actions'!A:K","'LinkedIn Shortlist'!A2:E500","'APIFY'!A1:H1000","'Northstar'!A1:D6","'Outreach'!A1:E1000","'All Leads'!A1:J6500","'Schedule'!A1:L20","'Application history'!A1:E500","'Local Activity'!A1:D1500"])params.append('ranges',name)
-  const result=await get('https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values:batchGet?'+params,{headers:{Authorization:'Bearer '+state.token}})
+  const read=query=>get(sheets+sheet+'/values:batchGet?'+query,{headers:{Authorization:'Bearer '+state.token}})
+  const full=new URLSearchParams(params)
+  full.append('ranges',"'Gmail Runs'!A:G")
+  // Older workbooks may lack the optional run ledger. Only retry a rejected read.
+  let result
+  try{result=await read(full)}catch(e){if(e.status!==400)throw e;result=await read(params)}
   rows=result.valueRanges[sections.length].values
   ctx=journal(board(result.valueRanges),rows)
   appendUrl=sheets+sheet+'/values/'+encodeURIComponent("'Northstar Actions'!A:K")
