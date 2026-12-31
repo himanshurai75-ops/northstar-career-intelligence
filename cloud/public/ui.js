@@ -288,6 +288,7 @@ function accountPanel(d){
  }
  put(card,'p','Invite someone to a separate private board. Your jobs, drafts, Google account and scheduled services stay separate.')
  if(!d.edit){put(card,'p','Sign in with editing enabled to create invitations.');return}
+ put(card,'p','Google sign-in is in testing. Add the guest address to Google Auth Platform → Audience → Test users before sharing a link. Guests must use that same Google account.')
  const form=put(card,'form'),input=put(put(form,'label','Guest Google email'),'input')
  input.type='email';input.required=true;input.maxLength=254
  const submit=put(form,'button','Create invitation link');submit.type='submit';submit.className='primary'
@@ -326,7 +327,7 @@ function startBoard(){
  const invite=location.hash.match(/^#invite=([A-Za-z0-9_-]{40,1800})$/)
  if(!invite)return load()
  ++seq;clearTimeout(expiry)
- lock('You are invited to a separate Northstar workspace. Use the invited Google address. This will switch the signed-in account in this browser. Keep this link for future sign-ins.',false)
+ lock('You are invited to a separate Northstar workspace. Use the invited Google address. During testing, the owner must also register you with Google as a test user. This will switch the signed-in account in this browser. Keep this link for future sign-ins.',false)
  put(el('setup'),'a','Continue with Google').href='/api/board?login&invite='+invite[1]
 }
 function render(){
