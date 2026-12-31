@@ -1,3 +1,4 @@
+const readyToApply=require('../lib/ready.cjs')
 const emailAuth=require('../lib/email.cjs')
 const {randomBytes,createHash,createCipheriv,createDecipheriv}=require('node:crypto')
 const rnd=()=>randomBytes(32).toString('base64url')
@@ -369,6 +370,7 @@ module.exports=async(req,res)=>{
   try{result=await read(full)}catch(e){if(e.status!==400)throw e;result=await read(params)}
   rows=result.valueRanges[sections.length].values
   ctx=journal(board(result.valueRanges),rows)
+  if(!write&&!q.has('description'))ctx.data.ready=readyToApply(ctx.data,result.valueRanges[0].values.slice(1))
   appendUrl=sheets+sheet+'/values/'+encodeURIComponent("'Northstar Actions'!A:K")
   }
   if(!write&&q.has('description')){

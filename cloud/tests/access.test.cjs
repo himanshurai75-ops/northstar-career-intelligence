@@ -3,6 +3,7 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  const env=process.env,old=global.fetch
  try{
  let workspace
+ const verifiedRows=[]
  const call=async(url='',cookie='',method='GET',origin='https://example.org',host='example.org',body)=>{
  const res={setHeader(k,v){this[k]=v},end(v){this.body=v&&JSON.parse(v)}}
  await api({url:'/api/board'+url,method,body,headers:{'x-ns-workspace':workspace,'content-type':'application/json',cookie,origin,host}},res);return res
@@ -19,7 +20,7 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  let email='other@example.org'
  const writes=[]
  global.fetch=async (url,opt)=>({ok:true,json:async()=>url.includes(':append?')?(()=>{assert.match(url,/Northstar%20Actions.*valueInputOption=RAW/);const values=JSON.parse(opt.body).values;writes.push(...values);return {updates:{updatedData:{values}}}})():url.includes('token')?{access_token:'example',refresh_token:'mock',scope:'https://www.googleapis.com/auth/spreadsheets'}:url.includes('userinfo')?{email,email_verified:true}:{valueRanges:[
- [['Checked IST','','','','','','','','','','Job ID']], [['Time IST','','','','','Run ID']], [['Company','','','','','','','Listing'],['Acme','Director'],['','Unknown employer role']], [['Found IST','','','','','','','Review']], [['Received IST','','','','','Listing'],['now','test','Director','Acme','','https://example.org'],...Array.from({length:155},()=>['now','test','Director','Acme','','https://example.org']),['now','test','Head and 12 more jobs','Example','','https://example.org/job'],['now','test','Lead','Example','','javascript:alert(1)']], [['Dismissed IST','','Listing']],[["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"],...writes],[],[],[],[],[['Seen IST','','','','','','','Listing URL'],['','Example','Closed','','','No longer listed','','https://example.org/old']],[],[],[],[['Start IST','Finish IST','Status','Listings','Added','Emails','Notes'],['2026-12-31 12:19:43','','Partial','32','7','12','Pending'],['2026-12-29 07:15:00','','Completed']]
+ [['Checked IST','','','','','','','','','','Job ID'],...verifiedRows], [['Time IST','','','','','Run ID']], [['Company','','','','','','','Listing'],['Acme','Director'],['','Unknown employer role']], [['Found IST','','','','','','','Review']], [['Received IST','','','','','Listing'],['now','test','Director','Acme','','https://example.org'],...Array.from({length:155},()=>['now','test','Director','Acme','','https://example.org']),['now','test','Head and 12 more jobs','Example','','https://example.org/job'],['now','test','Lead','Example','','javascript:alert(1)']], [['Dismissed IST','','Listing']],[["Time IST","Event ID","Listing key","Action","Company","Role","Listing URL","Notes or draft","Agent","Result","Completed IST"],...writes],[],[],[],[],[['Seen IST','','','','','','','Listing URL'],['','Example','Closed','','','No longer listed','','https://example.org/old']],[],[],[],[['Start IST','Finish IST','Status','Listings','Added','Emails','Notes'],['2026-12-31 12:19:43','','Partial','32','7','12','Pending'],['2026-12-29 07:15:00','','Completed']]
  ].map(values=>({values}))}})
  const login=await call('?login&readonly'),state=new URL(login.Location).searchParams.get('state'),cookie=login['Set-Cookie'].split(';')[0]
  assert.equal((await call('?code=x&state=wrong',cookie)).Location,'/?access=denied')
@@ -39,6 +40,12 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal(initial.jobs[0].source,'test')
  assert.equal(initial.jobs[0].needsReview,true)
  assert.equal(initial.jobs[0].score,'')
+ assert.deepEqual(initial.ready,[])
+ verifiedRows.push([new Date(Date.now()-30000).toISOString(),'Verified open','TestCo','CX Head','Mumbai','92','Open checked | Employer form matches the role','https://example.org/jobs/543',new Date(Date.now()-3600000).toISOString(),'Employer','testco:543','https://example.org/jobs/543/apply','High'])
+ const live=(await call('',auth)).body.ready
+ assert.equal(live.length,1)
+ assert.equal(live[0].apply,'https://example.org/jobs/543/apply')
+ verifiedRows.length=0
  workspace=initial.workspace
  assert.equal(initial.applications.length,2)
  assert.equal(initial.agents.length,16)

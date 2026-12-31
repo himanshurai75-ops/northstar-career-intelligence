@@ -1,6 +1,6 @@
 const el=id=>document.getElementById(id)
 const groups={
- Workspace:{overview:'Overview',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',pipeline:'Application pipeline',applications:'Applications',outreach:'Outreach',signals:'Hiring signals',activity:'Activity'},
+ Workspace:{overview:'Overview',ready:'Ready to apply',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',pipeline:'Application pipeline',applications:'Applications',outreach:'Outreach',signals:'Hiring signals',activity:'Activity'},
  Discovery:{connections:'Discovery sources',metrics:'Discovery dashboard',company:'Company jobs',posts:'LinkedIn posts',mail:'Job alerts',research:'Signal research',searches:'Build a search',apify:'Apify'},
  Management:{docs:'Application studio',archive:'Dismissed',analytics:'Analytics',agents:'Agents',requests:'Requests',schedule:'Scan schedule',desktop:'Desktop activity',revisions:'Application history'},
  Account:{profile:'Career profile',preferences:'Edit profile',settings:'Board settings'}
@@ -80,7 +80,7 @@ function navCounts(d,sources){
   focusTotal=NorthstarKit.prioritize(d.jobs,d.settings.Profile).filter(r=>r.priority>0).length
   countedBoard=d
  }
- const totals={jobs:filters.has('jobs')&&!filters.get('jobs').focus?d.jobs.length:focusTotal,
+ const totals={ready:sources.ready.length,jobs:filters.has('jobs')&&!filters.get('jobs').focus?d.jobs.length:focusTotal,
   pipeline:new Set([...d.saved,...d.applications].map(r=>r.id)).size}
  for(const key of ['review','saved','applications','outreach','signals','activity','company','posts','mail','research','apify','archive','agents','requests','desktop','revisions']){
   if(Array.isArray(sources[key]))totals[key]=sources[key].length
@@ -398,10 +398,12 @@ function render(){
   const pending=d.requests.filter(x=>x.agentId===r.agent&&x.status==='Queued').length
   if(pending)r.detail+=' · '+pending+' pending request(s)'
  }
- const sources={...d,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
+ const ready=(d.ready||[]).filter(r=>r.expires>Date.now())
+ const sources={...d,ready,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
  navCounts(d,sources)
- const summary={connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
+ const summary={ready:'Verified openings only · '+Math.max(85,d.settings.Board.threshold)+'/100 or higher · Posted within '+Math.min(72,d.settings.Board.hours)+' hours · Application route checked within 12 hours.',connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
+ if(page==='overview'&&!d.member)button(list,'Ready to apply · '+ready.length,()=>location.hash='ready',true)
  if(!d.member&&['overview','activity','agents','mail','schedule'].includes(page)){
   const box=put(list,'article')
   put(box,'small','AUTOMATION HEALTH · IST')
@@ -496,18 +498,31 @@ function render(){
  el('count').textContent=rows.length+' records · IST'
  el('count').hidden=['profile','preferences','settings','connections'].includes(page)
  el('search').hidden=el('count').hidden||page==='apify'
- if(!rows.length&&!el('count').hidden)put(list,'p','No matching records in this view.')
+ if(page==='ready'&&!ready.length){
+  const empty=put(list,'article')
+  put(empty,'h2','No verified openings ready right now')
+  put(empty,'p','Unverified leads stay in Review queue. Applied, dismissed and expired roles stay out of this list.')
+  if(!audit[0]?.date||audit[0].status!=='Completed')put(empty,'p','Discovery coverage is incomplete. Check Activity for the latest run.')
+  button(empty,'View activity',()=>location.hash='activity')
+ }else if(!rows.length&&!el('count').hidden)put(list,'p','No matching records in this view.')
  for(const r of rows.slice(0,limit)){
   const box=put(list,'article')
-  put(box,'small',[r.needsReview?'Check listing title':r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
+  if(page==='ready')put(box,'small','Fit '+r.score+'/100 · Verified open'+(r.status==='Shortlisted'?' · Shortlisted':''))
+  else put(box,'small',[r.needsReview?'Check listing title':r.status,r.score?'Fit '+r.score:'',r.date].filter(Boolean).join(' · '))
   put(box,'h2',r.title)
   put(box,'strong',[r.company,r.place,r.source].filter(Boolean).join(' · '))
-  if(r.published)put(box,'p','Date evidence · '+r.published)
+  if(page==='ready'){
+   put(box,'p','Posted '+r.published+' · Checked '+r.checked+' IST')
+   const apply=link(box,'Apply ↗',r.apply)
+   apply.className='primary'
+   apply.onclick=e=>{if(Date.now()>=r.expires){e.preventDefault();render()}}
+   button(box,'Application Studio',()=>launchStudio(r))
+  }else if(r.published)put(box,'p','Date evidence · '+r.published)
   if(r.why)put(box,'p','Profile signals · '+r.why)
   if(r.detail)put(box,'p',r.detail)
   if(r.follow)put(box,'p','Follow up · '+r.follow)
   if(r.jd){const details=put(box,'details');put(details,'summary','Job description');put(details,'p',r.jd)}
-  if(r.url)link(box,'View listing ↗',r.url)
+  if(r.url&&(page!=='ready'||r.url!==r.apply))link(box,'View listing ↗',r.url)
   if(r.agent)button(box,'Request agent',()=>request(r.agent))
   if(!r.id)continue
   if(['docs','outreach'].includes(page)){button(box,'Edit draft',()=>studio(r,r.status));continue}
@@ -520,9 +535,9 @@ function render(){
   if(['applications','archive'].includes(page)){
    if(page==='archive'||r.cloud)button(box,'Restore',()=>save(r,'Restore'))
   }else{
-   if(page!=='saved')button(box,'Shortlist',()=>save(r,'Shortlist'),true)
+   if(r.status!=='Shortlisted'&&page!=='saved')button(box,'Shortlist',()=>save(r,'Shortlist'),page!=='ready')
    else button(box,'Remove shortlist',()=>save(r,'Restore'))
-   link(box,'Apply ↗',r.apply||r.url)
+   if(page!=='ready')link(box,'Apply ↗',r.apply||r.url)
    button(box,'Already applied',()=>save(r,'Applied'))
    button(box,'Dismiss',()=>{
     modal('Dismiss this listing')
@@ -533,8 +548,9 @@ function render(){
     button(editor,'Confirm dismissal',()=>save(r,'Dismiss',[reason.value,notes.value.trim()].filter(Boolean).join(' · ')),true)
    })
    button(box,'Expired',()=>save(r,'Expired'))
-   if(!d.member)button(box,'Verify vacancy',()=>request('05',r))
+   if(page!=='ready'&&!d.member)button(box,'Verify vacancy',()=>request('05',r))
   }
+  if(page==='ready')continue
   button(box,'Application Studio',()=>launchStudio(r),true)
   button(box,'Outreach',()=>studio(r,'Outreach'))
   if(!d.member)button(box,'Research',()=>request('07',r))
@@ -575,3 +591,4 @@ el('search').oninput=render;el('refresh').onclick=()=>{if(!dirty||confirm('Disca
 el('out').onclick=async()=>{++seq;clearTimeout(expiry);lock('Signing out…',false);try{if(!(await fetch('/api/board?logout',{method:'POST'})).ok)throw Error();location.replace('/')}catch{lock('Sign-out failed. Reload and retry.',false)}}
 window.addEventListener('pagehide',()=>{++seq;clearTimeout(expiry);lock('Checking access…',false)})
 window.addEventListener('pageshow',startBoard)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page==='ready'&&data&&!dialog.open&&!dirty&&!busy)load()})
