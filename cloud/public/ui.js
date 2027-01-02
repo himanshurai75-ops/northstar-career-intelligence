@@ -92,7 +92,10 @@ function navCounts(d,sources){
   badge.parentElement.setAttribute('aria-describedby',badge.id)
   badge.parentElement.title=labels[key]+' · '+n+' before filters'+(key==='jobs'&&(!filters.has('jobs')||filters.get('jobs').focus)?' · Profile focus':'')
  }
+ return totals
 }
+const desktopTools=button(sections.get('Management').panel,'Desktop tools ↗',()=>window.open('http://127.0.0.1:8102/?tools=1','_blank','noopener,noreferrer'))
+desktopTools.title='Windows only · Keep this local tab signed in for the Chrome LinkedIn reader'
 const tabs=[...document.querySelectorAll('[data-page]')]
 window.onhashchange=()=>location.hash.startsWith('#invite=')?startBoard():go(Object.hasOwn(labels,location.hash.slice(1))?location.hash.slice(1):'overview')
 const list=el('list'),dialog=el('dialog'),editor=el('editor')
@@ -113,6 +116,7 @@ async function save(job,action,note='',agent=''){
  try{
   const r=await fetch('/api/board?action',{method:'POST',headers:{'Content-Type':'application/json','X-NS-Workspace':data.workspace},body:JSON.stringify({id,action,agent,note,version,event})})
   if(!r.ok){msg.textContent=r.status===409?'Changed elsewhere. Refresh first.':r.status===401?'Session expired. Copy your draft before signing back in.':'Save unconfirmed. Refresh before retrying.';return}
+  syncChannel?.postMessage('refresh')
   dirty=false;dialog.close();await load()
   el('flash').textContent=action==='Request'?'Queued for a scheduled supervisor run. Check Requests for results.':'Saved in Northstar Actions · '+action
   if(data&&action!=='Request'){
@@ -384,6 +388,7 @@ function render(){
  el('setup').replaceChildren()
  el('identity').textContent=data.member?'PRIVATE BOARD · '+data.account:'CAREER INTELLIGENCE · V1.0'
  if(data.member&&!memberPages.has(page))page='overview'
+ desktopTools.hidden=!!data.member
  for(const b of tabs)b.hidden=data.member&&!memberPages.has(b.dataset.page)
  for(const {head,panel} of sections.values())head.hidden=![...panel.children].some(b=>!b.hidden)
  el('menu').hidden=false;el('edit').hidden=data.edit
@@ -399,9 +404,9 @@ function render(){
   if(pending)r.detail+=' · '+pending+' pending request(s)'
  }
  const ready=(d.ready||[]).filter(r=>r.expires>Date.now())
- const sources={...d,ready,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:posts,mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
- navCounts(d,sources)
- const summary={ready:'Verified openings only · '+Math.max(85,d.settings.Board.threshold)+'/100 or higher · Posted within '+Math.min(72,d.settings.Board.hours)+' hours · Application route checked within 12 hours.',connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
+ const sources={...d,ready,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:NorthstarKit.hiringSignals(posts,d.settings.Profile,[...d.applications,...d.saved,...d.archive]),mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
+ const counts=navCounts(d,sources)
+ const summary={signals:'Recent hiring posts matching your profile within 72 hours. Check LinkedIn posts for all captures. Verify the application route before acting.',posts:'All captured LinkedIn posts, including older or unverified leads. Hiring signals shows recent matches.',ready:'Verified openings only · '+Math.max(85,d.settings.Board.threshold)+'/100 or higher · Posted within '+Math.min(72,d.settings.Board.hours)+' hours · Application route checked within 12 hours.',connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(page==='overview'&&!d.member)button(list,'Ready to apply · '+ready.length,()=>location.hash='ready',true)
  if(!d.member&&['overview','activity','agents','mail','schedule'].includes(page)){
@@ -435,7 +440,7 @@ function render(){
  }
  if(page==='overview'){
   const box=put(list,'article');put(box,'small','WORKSPACE')
-  for(const k of d.member?['jobs','saved','applications']:['jobs','saved','applications','requests'])button(box,labels[k]+' · '+d[k].length,()=>location.hash=k)
+  for(const k of d.member?['jobs','saved','applications']:['jobs','saved','applications','requests'])button(box,labels[k]+' · '+counts[k].toLocaleString('en-IN'),()=>location.hash=k)
   put(box,'p','Last event · '+(d.activity[0]?.date||'Unknown')+' IST')
   const due=d.applications.filter(r=>r.follow&&r.follow<=new Date(Date.now()+19800000).toISOString().slice(0,10)&&!['Rejected','Accepted','Withdrawn'].includes(r.status))
   if(due.length)button(box,'Follow-ups due · '+due.length,()=>{filters.set('applications',{due:'Due now'});location.hash='applications'})
@@ -595,4 +600,15 @@ el('search').oninput=render;el('refresh').onclick=()=>{if(!dirty||confirm('Disca
 el('out').onclick=async()=>{++seq;clearTimeout(expiry);lock('Signing out…',false);try{if(!(await fetch('/api/board?logout',{method:'POST'})).ok)throw Error();location.replace('/')}catch{lock('Sign-out failed. Reload and retry.',false)}}
 window.addEventListener('pagehide',()=>{++seq;clearTimeout(expiry);lock('Checking access…',false)})
 window.addEventListener('pageshow',startBoard)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page==='ready'&&data&&!dialog.open&&!dirty&&!busy)load()})
+let syncChannel,refreshPending=false
+function refreshSharedBoard(){
+ if(!document.hidden&&data&&!dialog.open&&!dirty&&!busy&&(!el('search').value||refreshPending)){
+  refreshPending=false
+  load()
+ }
+}
+try{
+ syncChannel=new BroadcastChannel('northstar-board-v1')
+ syncChannel.onmessage=e=>{if(e.data==='refresh'){refreshPending=true;refreshSharedBoard()}}
+}catch{}
+document.addEventListener('visibilitychange',()=>{if(refreshPending||page==='ready')refreshSharedBoard()})

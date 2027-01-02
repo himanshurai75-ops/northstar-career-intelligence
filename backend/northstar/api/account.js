@@ -364,7 +364,7 @@ async function show(p){
   }
   const params=new URLSearchParams(location.search)
   if(params.get('careerflow')==='1'){
-    history.replaceState(null,'','/')
+    history.replaceState(null,'','/?tools=1')
     let error=''
     try{
       if(!params.has('code')||!params.has('state'))throw Error('Careerflow sign-in cancelled.')
@@ -378,7 +378,7 @@ async function show(p){
   if(!redirect&&!editing&&location.hash==='#careerflow')openCareerflowSync()
   else visit(redirect?'analytics':editing?'editor':'desk')
   if(redirect){
-    history.replaceState(null,'','/')
+    history.replaceState(null,'','/?tools=1')
     el('sheetSettings').open=true
     try{
       if(!params.has('code'))throw Error('Google sign-in cancelled.')
@@ -1972,7 +1972,32 @@ function refreshDiscovery(){
   if(!el('pipeline').hidden)pipeline()
 }
 
-request('profile').then(show).catch(err=>{signedOut();if(err.message!=='Sign in again')notice.textContent=err.message})
+// Share the production board. Keep callbacks, credentials and local tools on loopback.
+function sharedBoardTarget(loc,online){
+ if(!online||loc.hostname!=='127.0.0.1'||loc.port!=='8102'||loc.pathname!=='/')return ''
+ const params=new URLSearchParams(loc.search)
+ if(['tools','state','code','error','local'].some(k=>params.has(k)))return ''
+ const section=loc.hash.slice(1)
+ if(section==='desk')return ''
+ const routes=['overview','ready','jobs','review','saved','pipeline','applications','outreach','signals','activity','connections','metrics','company','posts','mail','research','searches','apify','docs','archive','analytics','agents','requests','schedule','desktop','revisions','profile','preferences','settings']
+ return 'https://northstar-career-intelligence-cloud.vercel.app/#'+(section==='feed'?'jobs':routes.includes(section)?section:'overview')
+}
+const sharedTarget=typeof location!=='undefined'&&sharedBoardTarget(location,typeof navigator==='undefined'||navigator.onLine!==false)
+if(sharedTarget){
+ location.replace(sharedTarget)
+}else{
+ const group=document.querySelector('#tabs .ns-group')
+ if(group){
+  group.textContent='Device only'
+  const board=document.createElement('button')
+  board.type='button'
+  board.textContent='Open shared board ↗'
+  board.onclick=()=>window.open('https://northstar-career-intelligence-cloud.vercel.app/#overview','_blank','noopener,noreferrer')
+  group.before(board)
+  document.title='Northstar · Desktop tools'
+ }
+ request('profile').then(show).catch(err=>{signedOut();if(err.message!=='Sign in again')notice.textContent=err.message})
+}
 let syncDelay,syncBusy=false,reportName='Dashboard'
 async function loadReports(){
   const key=profile_key

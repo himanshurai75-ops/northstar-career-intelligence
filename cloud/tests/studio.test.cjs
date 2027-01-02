@@ -38,3 +38,16 @@ test('ambiguous email titles cannot enter profile focus',()=>{
  const [row]=kit.prioritize([{title:'Head of Operations',needsReview:true,score:100}],{roles:'Head of Operations'})
  assert.equal(row.priority,0)
 })
+
+test('hiring signals require recent evidence, a unique post and a relevant invitation',()=>{
+ const now=Date.parse('2027-01-02T10:00:00+05:30')
+ const p={roles:'Head of Operations',exclude:'Engineering'}
+ const r={title:'Head of Operations',date:'2027-01-02 09:00 IST',detail:'LI feed | 3h | Example | India | We are hiring a Head of Operations',url:'https://www.linkedin.com/feed/update/urn:li:activity:123456789012345/'}
+ const matches=(rows,tracked=[])=>kit.hiringSignals(rows,p,tracked,now)
+ assert.deepEqual(matches([r,r]),[r])
+ assert.deepEqual(matches([r],[{company:'Example',title:r.title}]),[])
+ assert.deepEqual(matches([r],[{url:'https://www.linkedin.com/posts/example_activity-123456789012345-foo'}]),[])
+ for(const patch of [{detail:'We are hiring'}, {date:'2026-12-10 08:00'}, {title:'Engineering roles'}, {detail:'LI feed | 3h | open to work, who is hiring?'},{needsReview:true},{published:'2027-01-03T10:00:00Z'}]){
+  assert.deepEqual(matches([{...r,...patch}]),[])
+ }
+})

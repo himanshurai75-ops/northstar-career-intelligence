@@ -79,6 +79,38 @@ const NorthstarKit=(()=>{
    return {...job,priority,why:priority?(reason.join(' · ')||'High workbook score'):''}
   }).sort((a,b)=>b.priority-a.priority)
  }
- return {compare,compose,docx,email,prioritize}
+ // Keep the entire capture history under LinkedIn posts. A hiring signal needs
+ // dated evidence, a profile match, a hiring invitation and no tracked duplicate.
+ function hiringSignals(posts,profile,tracked,now=Date.now()){
+  const key=r=>/\/(?:posts\/[^/?#]*?[-_]|feed\/update\/urn:li:activity:)(\d{10,})(?:[/?#-]|$)/i.exec(r.url||'')?.[1]
+  const seen=new Set(tracked.map(key).filter(Boolean))
+  const roles=tracked.filter(r=>r.company&&r.title).map(r=>[clean(r.company),clean(r.title)])
+  return posts.filter(r=>{
+   const id=key(r)
+   if(!id||seen.has(id)||r.needsReview)return false
+   const body=[r.title,r.detail,r.jd].filter(Boolean).join(' ')
+   const text=clean(body)
+   if(!/\b(hiring|we re looking for|we are looking for|join (my|our) team|vacancy|open position|recruiting|applications invited)\b/.test(text)||
+      /\b(open to work|seeking opportunities|excited to join|looking for a job|position filled|applications closed|no longer hiring)\b/.test(text))return false
+   if(roles.some(([co,title])=>text.includes(co)&&text.includes(title)))return false
+   const published=String(r.published||'').trim()
+   const age=/^LI feed\s*\|\s*([^|]+)\|/i.exec(r.detail||'')?.[1].trim()
+   const relative=/^(\d+)([mhd])$/i.exec(age||'')
+   const iso=v=>/^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/i.test(v)?Date.parse(v):NaN
+   let at=iso(published)
+   if(!Number.isFinite(at))at=iso(age)
+   if(!Number.isFinite(at)&&relative){
+    const observed=String(r.date||'').replace(/ IST$/,'')
+    const start=/^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(observed)?Date.parse(observed.replace(' ','T')+'+05:30'):iso(observed)
+    if(start>now)return false
+    at=start-Number(relative[1])*({m:60000,h:3600000,d:86400000})[relative[2].toLowerCase()]
+   }
+   if(!(at<=now&&now-at<72*3600000))return false
+   if(!prioritize([{...r,score:'',title:r.title||body}],profile)[0].priority)return false
+   seen.add(id)
+   return true
+  })
+ }
+ return {compare,compose,docx,email,prioritize,hiringSignals}
 })()
 if(typeof module!=='undefined')module.exports=NorthstarKit
