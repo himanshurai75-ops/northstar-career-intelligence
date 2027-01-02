@@ -94,8 +94,6 @@ function navCounts(d,sources){
  }
  return totals
 }
-const desktopTools=button(sections.get('Management').panel,'Desktop tools ↗',()=>window.open('http://127.0.0.1:8102/?tools=1','_blank','noopener,noreferrer'))
-desktopTools.title='Windows only · Keep this local tab signed in for the Chrome LinkedIn reader'
 const tabs=[...document.querySelectorAll('[data-page]')]
 window.onhashchange=()=>location.hash.startsWith('#invite=')?startBoard():go(Object.hasOwn(labels,location.hash.slice(1))?location.hash.slice(1):'overview')
 const list=el('list'),dialog=el('dialog'),editor=el('editor')
@@ -388,7 +386,6 @@ function render(){
  el('setup').replaceChildren()
  el('identity').textContent=data.member?'PRIVATE BOARD · '+data.account:'CAREER INTELLIGENCE · V1.0'
  if(data.member&&!memberPages.has(page))page='overview'
- desktopTools.hidden=!!data.member
  for(const b of tabs)b.hidden=data.member&&!memberPages.has(b.dataset.page)
  for(const {head,panel} of sections.values())head.hidden=![...panel.children].some(b=>!b.hidden)
  el('menu').hidden=false;el('edit').hidden=data.edit

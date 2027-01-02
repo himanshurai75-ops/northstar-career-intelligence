@@ -92,7 +92,7 @@ if __name__=='__main__':
     try:
         url=ready()
         if '--background' not in sys.argv:
-            os.startfile('https://northstar-career-intelligence-cloud.vercel.app/#overview')
+            os.startfile(url)
     except Exception as exc:
         try:
             with LOG.open('a',encoding='utf8') as out:
