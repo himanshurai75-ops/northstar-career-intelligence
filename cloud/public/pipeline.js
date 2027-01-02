@@ -157,6 +157,40 @@ root.NorthstarPipeline={coverageGaps,missingSlot,render,bucket,due,csv,audit,run
  }
  const fmt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
  function date(v){return Number.isFinite(time(v))?fmt.format(time(v))+' IST':'Unconfirmed'}
+ function describe(r,desktop=false,now=Date.now()){
+  const web={
+   '03':'Sunday leadership draft', '05':'A job to verify', '06':'An eligible vacancy to score',
+   '07':'A qualifying role or employer request', '08':'Verified match and résumé evidence',
+   '09':'A suitable role and contact evidence', '10':'Verified fit of 90+ or confirmed interview',
+   '11':'Confirmed interview', '12':'An actual offer', '14':'Application review or daily summary'
+  }
+  const local={
+   '03':'Overview → Personal branding', '07':'Open Career tools on a job',
+   '08':'Career tools on a verified job with a full description',
+   '09':'Career tools on a verified, applied or closed role',
+   '10':'Career tools for fit 90+ or an interview',
+   '11':'Career tools on a verified job or active application',
+   '12':'Enter offer terms in Career tools', '14':'Open Career tools on a tracked role'
+  }
+  const trigger=(desktop?local:web)[r.agent]||''
+  const age=now-time(r.date)
+  const old=age>=86400000
+  const label=r.pending?'Queued · '+r.pending:!r.date?
+    (trigger?(desktop?'On demand':'Conditional')+' · no run logged':'Missing run evidence'):
+    !Number.isFinite(age)||age< -300000?'Time unconfirmed':
+    old?'Last known · '+r.status:r.status
+  return {label,trigger,recent:!r.pending&&age>=0&&!old}
+ }
+ function supervisor(events){
+  const core=['01','02','04','05','06','13','15']
+  const last=events.filter(e=>core.includes(e.agent)&&Number.isFinite(Date.parse(e.slot)))
+   .sort((a,b)=>Date.parse(b.slot)-Date.parse(a.slot))[0]
+  if(!last)return null
+  const batch=events.filter(e=>e.slot===last.slot&&core.includes(e.agent)).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))
+  const accepted=new Set(batch.filter(e=>e.outcome==='accepted').map(e=>e.agent))
+  return {agent:'00',at:batch[0].at,slot:last.slot,outcome:batch[0].blocked?'Blocked':accepted.size===core.length?'Core stages complete':'Core stages incomplete',
+   result:'Derived from this slot · '+accepted.size+' of 7 core stages accepted. No separate supervisor receipt.'}
+ }
  function activity(anchor,audit,last,gaps,now=Date.now()){
   if(!anchor?.after)return
   let box=document.getElementById('agentActivity')
@@ -174,18 +208,21 @@ root.NorthstarPipeline={coverageGaps,missingSlot,render,bucket,due,csv,audit,run
    n.style.cssText='padding:2px 6px;overflow-wrap:anywhere;color:'+color
    body.append(n);return n
   }
-  const recent=r=>now-time(r.date)>=0&&now-time(r.date)<24*hour
+  const desktop=anchor.dataset.page==='activity'
+  const recent=r=>describe(r,desktop,now).recent
   const done=audit.filter(r=>recent(r)&&r.status==='Completed').length
   box.firstElementChild.textContent='Agent activity · '+audit.length
   line((anchor.dataset.page==='activity'?'Last board run':'Last supervisor run')+' · '+date(last),'#fff')
-  line(done+' of '+audit.length+' agents completed their latest task in 24h','#97ebcd')
+  line(done+' agents with a recent completion · 24h','#97ebcd')
   line(gaps,'#ffda9a')
-  line('No record means unconfirmed. Some agents run on demand.','#bed2d6')
+  line('Only recorded work counts. Older results show the last known status.','#bed2d6')
   for(const r of audit){
    const n=line(r.title,'#fff');n.style.borderTop='1px solid #36545e';n.style.marginTop='7px';n.style.paddingTop='7px'
-   const status=!r.date?'No record':!Number.isFinite(time(r.date))||time(r.date)>now+300000?'Time unconfirmed':r.status
+   const {label:status,trigger}=describe(r,desktop,now)
    line(status,status==='Completed'&&recent(r)?'#97ebcd':status==='Working'?'#8bdcff':'#ffda9a')
-   if(r.date)line(date(r.date),'#bed2d6').style.fontSize='11px'
+   if(r.date)line((r.pending?'Previous · ':'')+date(r.date),'#bed2d6').style.fontSize='11px'
+   if(trigger)line(trigger,'#bed2d6').style.fontSize='12px'
+   if(desktop&&r.agent==='00'&&r.detail)line(r.detail,'#bed2d6')
   }
  }
 function destination(s){
@@ -225,5 +262,5 @@ function destination(s){
    keys.forEach(k=>used.add(k));return true
   })
  }
- root.NorthstarCounts={ready,distinct,activity,time}
+ root.NorthstarCounts={ready,distinct,activity,time,describe,supervisor}
 })(globalThis)

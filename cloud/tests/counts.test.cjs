@@ -37,3 +37,17 @@ test('verified feed uses the same evidence as Ready with a lower fit floor',()=>
  }
  assert.equal(gate.verifiedFeed({...d,applications:[{...job,status:'On Hold'}]},[evidence],now).length,0)
 })
+
+test('conditional triggers, queues, missing records and older results stay distinct',()=>{
+ const {describe,supervisor}=global.NorthstarCounts
+ assert.match(describe({agent:'12'}).trigger,/offer/)
+ assert.match(describe({agent:'03'},true).trigger,/branding/)
+ assert.match(describe({agent:'01'}).label,/Missing/)
+ assert.match(describe({agent:'08',pending:1}).label,/Queued/)
+ assert.match(describe({agent:'09',date:'2026-12-01',status:'Blocked'},false,now).label,/Last known/)
+ const core=['01','02','04','05','06','13','15'].map(agent=>({agent,at:'2027-01-02T07:04Z',slot:'2027-01-02T07:00Z',outcome:'accepted'}))
+ assert.equal(supervisor([]),null)
+ assert.equal(supervisor(core).outcome,'Core stages complete')
+ assert.equal(supervisor([...core,{...core[0],slot:'2027-01-02T09:00Z'}]).outcome,'Core stages incomplete')
+ assert.equal(supervisor([...core.slice(1),core[1]]).outcome,'Core stages incomplete')
+})

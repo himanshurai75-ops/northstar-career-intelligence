@@ -114,7 +114,11 @@ window.northstarBoard = (() => {
         }
         const result=await r.json()
         if(ticket!==version||key!==profile_key)return
-        window.nsMenu?.record(result)
+        window.nsMenu?.record(result,key)
+        if(data?.profile_key===key){
+          window.nsMenu?.report?.(data)
+          window.nsMenu?.mark?.('jobBoard',tab,{activity:window.nsMenu.eventCount?.(data)??0})
+        }
         output.replaceChildren()
         controls.replaceChildren()
         if(result['11 Interview Coach']){

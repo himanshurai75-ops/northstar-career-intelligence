@@ -128,8 +128,30 @@ function request(agent,job){
  if(data.member)return
  modal(data.agents[Number(agent)].title)
  put(editor,'p',(job?.title||'General request')+' · The supervisor processes one pending request per scheduled run. No applications or messages are sent.')
+ let select,roles=[]
+ if(!job&&['05','06','07','08','09','10','11','12','14'].includes(agent)){
+  const search=put(editor,'input');search.type='search';search.placeholder='Find a role or company'
+  search.setAttribute('aria-label',search.placeholder)
+  const label=put(editor,'label','Link a role to this request')
+  select=put(label,'select')
+  roles=[...new Map([...(data.verifiedFeed||[]),...data.saved,...data.applications,...data.jobs,...data.archive].filter(x=>x.id).map(x=>[x.id,x])).values()]
+  search.oninput=()=>{
+   const q=search.value.trim().toLowerCase()
+   select.replaceChildren()
+   put(select,'option',q?'Select a matching role':'General request').value=''
+   for(const r of roles.filter(x=>[x.title,x.company,x.status].join(' ').toLowerCase().includes(q)).slice(0,100))
+    put(select,'option',[r.title,r.company,r.status].filter(Boolean).join(' · ')).value=r.id
+   select.required=!!q
+  }
+  search.oninput()
+ }
  const n=put(editor,'textarea');n.maxLength=1600;n.placeholder='Add context, criteria or a question';n.setAttribute('aria-label','Request details')
- button(editor,'Queue request',()=>save(job,'Request',n.value,agent),true)
+ button(editor,'Queue request',()=>{
+  const target=job||roles.find(r=>r.id===select?.value)
+  if(select&&!select.reportValidity())return
+  if(select?.value&&!target)return
+  return save(target,'Request',n.value,agent)
+ },true)
 }
 function studio(job,type){
  modal(type+' · '+job.title)
@@ -393,12 +415,15 @@ function render(){
  const audit=NorthstarPipeline.audit(d.agents.map(a=>a.title.slice(5)),evidence)
  for(const r of audit){
   const pending=d.requests.filter(x=>x.agentId===r.agent&&x.status==='Queued').length
-  if(pending)r.detail+=' · '+pending+' pending request(s)'
+  r.pending=pending
+  const view=NorthstarCounts.describe(r)
+  r.detail=[view.trigger&&'Trigger · '+view.trigger,r.detail,pending&&pending+' pending request(s)'].filter(Boolean).join(' · ')
+  if(!r.date||pending)r.status=view.label
  }
  if(!d.member){
   const missed=NorthstarPipeline.coverageGaps(evidence,d.settings.Sources?.gmail===false?null:d.intakeHistory)
   NorthstarCounts.activity(sections.get('Workspace').panel,audit,audit[0]?.date,
-   audit.filter(r=>!r.date).length+' without records · '+missed.length+' scheduled gaps in 24h')
+   audit.filter(r=>!r.date&&!r.pending&&!NorthstarCounts.describe(r).trigger).length+' missing scheduled records · '+missed.length+' scheduled gaps in 24h')
  }else document.getElementById('agentActivity')?.remove()
  const ready=NorthstarCounts.ready(d.ready||[],Date.now(),d.settings.Board.threshold,d.settings.Board.hours)
  const verified=(d.verifiedFeed||[]).filter(r=>r.expires>Date.now())
@@ -424,6 +449,13 @@ function render(){
    put(box,'p','On Hold')
    holdButtons(box,r)
   }
+ }
+ if(!d.member&&['agents','activity'].includes(page)){
+  const box=put(list,'article')
+  put(box,'h2','Agent coverage')
+  put(box,'p','Scheduled agents need a run record. Conditional agents run when their trigger is met. A queued request still needs a result.')
+  if(audit[0]?.detail)put(box,'p',audit[0].detail)
+  if(page==='activity')button(box,'View all 16 agents',()=>location.hash='agents')
  }
  if(page==='overview'&&!d.member)button(list,'Ready to apply · '+ready.length,()=>location.hash='ready',true)
  if(!d.member&&['overview','activity','agents','mail','schedule'].includes(page)){
@@ -549,7 +581,7 @@ function render(){
   if(r.follow)put(box,'p','Follow up · '+r.follow)
   if(r.jd){const details=put(box,'details');put(details,'summary','Job description');put(details,'p',r.jd)}
   if(r.url&&(page!=='ready'||r.url!==r.apply))link(box,'View listing ↗',r.url)
-  if(r.agent)button(box,'Request agent',()=>request(r.agent))
+  if(r.agent&&!d.member)button(box,r.pending?'View queued requests':'Request agent',()=>r.pending?location.hash='requests':request(r.agent))
   if(!r.id)continue
   if(['docs','outreach'].includes(page)){button(box,'Edit draft',()=>studio(r,r.status));continue}
   if(page==='applications'){
