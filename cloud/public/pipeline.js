@@ -147,3 +147,83 @@ function coverageGaps(events,receipts,now=Date.now()){
 }
 root.NorthstarPipeline={coverageGaps,missingSlot,render,bucket,due,csv,audit,runStatus}
 })(globalThis)
+
+// Both hosts supply only their own records. No credentials or state cross boards.
+;(function(root){
+ const hour=3600000
+ function time(raw){
+  const s=String(raw||'').replace(/ IST$/,'').trim()
+  return Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(s)?s.replace(' ','T')+'+05:30':s)
+ }
+ const fmt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+ function date(v){return Number.isFinite(time(v))?fmt.format(time(v))+' IST':'Unconfirmed'}
+ function activity(anchor,audit,last,gaps,now=Date.now()){
+  if(!anchor?.after)return
+  let box=document.getElementById('agentActivity')
+  if(!box){
+   box=document.createElement('details');box.id='agentActivity';anchor.after(box)
+   box.style.cssText='background:transparent;color:#dcecee;padding:8px 4px;border:0;border-top:1px solid #37606b;border-radius:0;font:13px/1.5 system-ui'
+   const head=document.createElement('summary')
+   head.style.cssText='cursor:pointer;color:#91e2cd;font-size:12px;font-weight:700;padding:9px 5px'
+   box.append(head,document.createElement('div'))
+  }
+  const body=box.lastElementChild
+  body.replaceChildren()
+  const line=(label,color)=>{
+   const n=document.createElement('div');n.textContent=label
+   n.style.cssText='padding:2px 6px;overflow-wrap:anywhere;color:'+color
+   body.append(n);return n
+  }
+  const recent=r=>now-time(r.date)>=0&&now-time(r.date)<24*hour
+  const done=audit.filter(r=>recent(r)&&r.status==='Completed').length
+  box.firstElementChild.textContent='Agent activity · '+audit.length
+  line((anchor.dataset.page==='activity'?'Last board run':'Last supervisor run')+' · '+date(last),'#fff')
+  line(done+' of '+audit.length+' agents completed their latest task in 24h','#97ebcd')
+  line(gaps,'#ffda9a')
+  line('No record means unconfirmed. Some agents run on demand.','#bed2d6')
+  for(const r of audit){
+   const n=line(r.title,'#fff');n.style.borderTop='1px solid #36545e';n.style.marginTop='7px';n.style.paddingTop='7px'
+   const status=!r.date?'No record':!Number.isFinite(time(r.date))||time(r.date)>now+300000?'Time unconfirmed':r.status
+   line(status,status==='Completed'&&recent(r)?'#97ebcd':status==='Working'?'#8bdcff':'#ffda9a')
+   if(r.date)line(date(r.date),'#bed2d6').style.fontSize='11px'
+  }
+ }
+function destination(s){
+ try{
+  const u=new URL(s)
+  if(u.protocol!=='https:'||u.username||u.password||!u.hostname.includes('.')||/^(?:www\.)?(?:bit\.ly|t\.co|lnkd\.in|tinyurl\.com)$/.test(u.hostname))return ''
+  if(/^\/(?:careers?|jobs?|search|login|signin|apply|jobs\/search)?\/?$/i.test(u.pathname)&&!u.searchParams.has('jk')&&!u.searchParams.has('gh_jid'))return ''
+  if(/\/(?:login|signin|authwall|search|jobs\/search)(?:\/|$)/i.test(u.pathname))return ''
+  for(const k of [...u.searchParams.keys()])if(/^(?:utm_.*|trk|trackingId|refId|source|ref)$/i.test(k))u.searchParams.delete(k)
+  u.hash=''
+  return u.href
+ }catch{return ''}
+}
+
+ function eligible(r,now,threshold=85,hours=72){
+  const checked=time(r.checked),published=time(r.published)
+  const score=Number(r.score)
+  return score>=Math.max(85,threshold)&&score<=100&&checked<=now&&published<=checked&&
+   now<Math.min(checked+12*hour,published+Math.min(hours,72)*hour,Number(r.expires))&&
+   [r.company,r.title,r.place].every(v=>v&&String(v).trim()&&!/^(unknown|unconfirmed|verify|tbd|n\/a|not specified|company unconfirmed)\b/i.test(String(v).trim()))&&
+   !!(r.source&&destination(r.url)&&destination(r.apply))
+ }
+ function distinct(rows){
+  const seen=new Set()
+  return rows.filter(r=>{
+   const k=destination(r.url)||r.url||r.id||r.identity
+   if(!k)return true
+   if(seen.has(k))return false
+   seen.add(k);return true
+  })
+ }
+ function ready(rows,now,threshold,hours){
+  const used=new Set()
+  return rows.filter(r=>eligible(r,now,threshold,hours)).sort((a,b)=>b.score-a.score||a.expires-b.expires).filter(r=>{
+   const keys=[destination(r.url),destination(r.apply),JSON.stringify([r.company,r.title].map(v=>String(v).trim().replace(/\s+/g,' ').toLowerCase()))]
+   if(keys.some(k=>used.has(k)))return false
+   keys.forEach(k=>used.add(k));return true
+  })
+ }
+ root.NorthstarCounts={ready,distinct,activity,time}
+})(globalThis)

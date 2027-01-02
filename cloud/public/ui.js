@@ -394,13 +394,18 @@ function render(){
  list.replaceChildren()
  const d=data,j=d.jobs
  const posts=j.filter(x=>/linkedin\.com\/(posts|feed)/i.test(x.url))
- const evidence=d.activity.filter(e=>!e.company&&/^\d\d · /.test(e.title)).map(e=>({...e,agent:e.title.slice(0,2),module:e.title.slice(5)}))
+ const evidence=d.activity.filter(e=>e.runId&&!e.company&&/^\d\d · /.test(e.title)).map(e=>({...e,agent:e.title.slice(0,2),module:e.title.slice(5)}))
  const audit=NorthstarPipeline.audit(d.agents.map(a=>a.title.slice(5)),evidence)
  for(const r of audit){
   const pending=d.requests.filter(x=>x.agentId===r.agent&&x.status==='Queued').length
   if(pending)r.detail+=' · '+pending+' pending request(s)'
  }
- const ready=(d.ready||[]).filter(r=>r.expires>Date.now())
+ if(!d.member){
+  const missed=NorthstarPipeline.coverageGaps(evidence,d.settings.Sources?.gmail===false?null:d.intakeHistory)
+  NorthstarCounts.activity(sections.get('Workspace').panel,audit,audit[0]?.date,
+   audit.filter(r=>!r.date).length+' without records · '+missed.length+' scheduled gaps in 24h')
+ }else document.getElementById('agentActivity')?.remove()
+ const ready=NorthstarCounts.ready(d.ready||[],Date.now(),d.settings.Board.threshold,d.settings.Board.hours)
  const sources={...d,ready,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:NorthstarKit.hiringSignals(posts,d.settings.Profile,[...d.applications,...d.saved,...d.archive]),mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
  const counts=navCounts(d,sources)
  const summary={signals:'Recent hiring posts matching your profile within 72 hours. Check LinkedIn posts for all captures. Verify the application route before acting.',posts:'All captured LinkedIn posts, including older or unverified leads. Hiring signals shows recent matches.',ready:'Verified openings only · '+Math.max(85,d.settings.Board.threshold)+'/100 or higher · Posted within '+Math.min(72,d.settings.Board.hours)+' hours · Application route checked within 12 hours.',connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Profile focus uses your target roles, exclusions and workbook scores. Select All leads for the full feed. Verify the original listing before applying.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
@@ -565,7 +570,7 @@ function render(){
 }
 function lock(msg,login){
  el('setup').replaceChildren();el('alternatives').hidden=!login;el('identity').textContent=''
- dirty=false;dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);countedBoard=null;data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
+ dirty=false;dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);document.getElementById('agentActivity')?.remove();countedBoard=null;data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
  el('list').replaceChildren();el('summary').textContent=el('search').value=el('count').textContent=''
  el('notice').textContent=msg;el('login').hidden=!login
 }
@@ -590,7 +595,7 @@ async function load(){
   if(!data||data.settings.Board.rows!==next.settings.Board.rows)limit=next.settings.Board.rows
   data=next;el('home').hidden=el('out').hidden=false;el('gate').hidden=true
   el('summary').textContent=data.last||'No recent supervisor report available.'
-  render();clearTimeout(expiry);expiry=setTimeout(function poll(){if(!dialog.open&&!busy&&!dirty)load();else expiry=setTimeout(poll,30000)},300000)
+  render();clearTimeout(expiry);expiry=setTimeout(function poll(){if(!dialog.open&&!busy&&!dirty)load();else expiry=setTimeout(poll,30000)},Math.min(300000,...(data.ready||[]).filter(r=>r.expires>Date.now()).map(r=>r.expires-Date.now()+100)))
  }catch{if(i===seq)lock('Workbook unavailable. Reload to retry.',true)}
 }
 el('search').oninput=render;el('refresh').onclick=()=>{if(!dirty||confirm('Discard unsaved changes and refresh?')){dirty=false;load()}}
