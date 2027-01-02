@@ -236,17 +236,28 @@ def cycle():
     os.replace(tmp,CACHE)
     from backend.northstar.scan_history import history,public_row
     history(CACHE.parent,public_row(result),True)
+    return any(not board.get('error') for board in result.values())
+
+
+def scan_interval(failures):
+    # A failed network after wake should not cost a full hour.
+    return (3600, 300, 600, 1200, 1800)[min(failures, 4)]
 
 
 def worker():
-    last=0
+    last=None
+    failures=0
     while True:
         try:
             now=time.time()
-            if now-last>=3600 or (TRIGGER.exists() and now-last>=300):
+            if last is None or now < last or now-last>=scan_interval(failures) or (TRIGGER.exists() and now-last>=300):
                 TRIGGER.unlink(missing_ok=True)
                 last=now
-                cycle()
+                failures+=1
+                if cycle():
+                    failures=0
+                else:
+                    logging.warning("All company feeds failed. Retry in %s seconds.",scan_interval(failures))
             from backend.northstar.alerts import ALERTS,pull
             for config in ALERTS.glob("*/feed.private"):
                 pull(config.parent)

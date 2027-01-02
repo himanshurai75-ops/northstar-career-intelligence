@@ -253,7 +253,7 @@ function board(ranges,actions){
  desktop:local.slice(1).filter(r=>r[0]).map(r=>({date:r[0],title:r[1],status:r[2],detail:r[3]})),
  metrics:stats.slice(1).filter(r=>r[0]).map(r=>({title:r[0],detail:'Today '+r[1]+' · Yesterday '+r[2]+' · Week '+r[3]})),pipeline:outreach.slice(1).filter(r=>r[1]).map(r=>({title:r[1],company:r[0],detail:'Contact saved '+r[2]+' · Draft saved '+r[3]+' · Contacted '+r[4]})),jobs:jobs.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)),
  applications:[...inferred,...apps.filter(r=>r[1]).map(r=>({title:r[1],company:r[0]||'Company unconfirmed',place:r[2],status:r[3],date:r[4],url:link(r[7])}))],
- activity:events.filter(r=>r[5]).reverse().map(r=>({runId:r[5],title:String(r[1]).padStart(2,'0')+' · '+r[2],status:r[3],detail:r[4],date:r[0]})),
+ activity:events.filter(r=>r[5]&&r[0]).reverse().sort((a,b)=>String(b[0]).localeCompare(String(a[0]))).map(r=>({runId:r[5],title:String(r[1]).padStart(2,'0')+' · '+r[2],status:r[3],detail:r[4],date:r[0]})),
  last:review.filter(r=>r[1]==='Run'&&/^NS-\d{8}-\d{2}-IST$/.test(r[10])).sort((a,b)=>b[10].localeCompare(a[10]))[0]?.[6]||''}
 }
 async function employerJD(raw){
@@ -403,7 +403,15 @@ module.exports=async(req,res)=>{
   const params=new URLSearchParams()
   for(const [tab,range] of sections)params.append('ranges',"'"+tab+"'!"+range)
   for(const name of ["'Northstar Actions'!A:K","'LinkedIn Shortlist'!A2:E500","'APIFY'!A1:H1000","'Northstar'!A1:D6","'Outreach'!A1:E1000","'All Leads'!A1:J6500","'Schedule'!A1:L20","'Application history'!A1:E500","'Local Activity'!A1:D1500"])params.append('ranges',name)
-  const read=query=>get(sheets+sheet+'/values:batchGet?'+query,{headers:{Authorization:'Bearer '+state.token}})
+  // Only retry idempotent reads. Replaying an append can duplicate user actions.
+  const read=async query=>{
+   const attempt=()=>get(sheets+sheet+'/values:batchGet?'+query,{headers:{Authorization:'Bearer '+state.token}})
+   try{return await attempt()}catch(e){
+    if(![502,503,504].includes(e.status)&&e.name!=='TimeoutError'&&!(e instanceof TypeError))throw e
+    await new Promise(resolve=>setTimeout(resolve,350))
+    return attempt()
+   }
+  }
   const full=new URLSearchParams(params)
   full.append('ranges',"'Gmail Runs'!A:G")
   // Older workbooks may lack the optional run ledger. Only retry a rejected read.
