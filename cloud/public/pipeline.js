@@ -73,11 +73,22 @@ function stamp(value){
  if(!raw)return NaN
  return Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$/.test(raw)?raw.replace(' ','T')+'+05:30':raw)
 }
+function progress(e){
+ if(/^(started|working|claimed|running|in progress|earlier claim)\b/i.test(String(e.status||'').trim()))return true
+ return /^partial$/i.test(e.status)&&!/^Final\s*\|/i.test(e.detail)&&
+  (/^Progress\s*\|/i.test(e.detail)||/\b(started|verification pending)[. ]*$/i.test(e.detail))
+}
+function validReceipt(e,now){
+ const finish=stamp(e.finish)
+ return /^(Completed|Partial|Failed|Blocked)$/i.test(e.status)&&
+  /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(e.finish)&&finish>=stamp(e.date)&&finish<=now+300000
+}
 function runStatus(event,maxHours,now=Date.now()){
  if(!event)return 'No matching event'
  const age=now-stamp(event.date)
  const status=String(event.status||'').trim()
- const outcome=/^(started|working|claimed|running|in progress|earlier claim)\b/i.test(status)?'Started · outcome unconfirmed':status||'Outcome missing'
+ const outcome=progress(event)?(/^Progress\s*\|/i.test(event.detail)?'Progress saved · final result pending':'Started · outcome unconfirmed'):
+  Object.hasOwn(event,'finish')&&!validReceipt(event,now)?'Invalid receipt · outcome unconfirmed':status||'Outcome missing'
  if(!Number.isFinite(age)||age< -300000)return 'Time unconfirmed · '+outcome
  // The last supervisor slot is 21:00 IST. Allow its receipt through 08:00 next day.
  const local=new Date(stamp(event.date)+19800000)
@@ -111,8 +122,6 @@ function missingSlot(events,now=Date.now()){
 function coverageGaps(events,receipts,now=Date.now()){
  const gaps=[],minute=60000,offset=330*minute
  const today=Math.floor((now+offset)/86400000)*86400000-offset
- const pending=e=>/^(started|working|claimed|running|in progress)\b/i.test(e.status)||(
-  /^partial$/i.test(e.status)&&/\b(started|verification pending)[. ]*$/i.test(e.detail))
  for(const start of [today-86400000,today]){
   for(const h of [7,9,11,13,15,17,19,21]){
    const t=start+h*3600000
@@ -120,13 +129,18 @@ function coverageGaps(events,receipts,now=Date.now()){
    const slot=new Date(t+offset).toISOString().slice(0,16).replace('T',' ')
    const id='NS-'+slot.slice(0,10).replaceAll('-','')+'-'+slot.slice(11,13)+'-IST'
    const rows=events.filter(e=>e.agent==='00'&&e.module==='Supervisor'&&e.runId===id)
-   if(!rows.length||rows.every(pending))gaps.push('Supervisor '+slot+(rows.length?' · start only':' · missing receipt'))
+   if(!rows.length)gaps.push('Supervisor '+slot+' · missing receipt')
+   else if(rows.every(e=>progress(e)||!String(e.status||'').trim())){
+    const label=rows.some(e=>/^Progress\s*\|/i.test(e.detail))?'progress saved, final result missing':
+     rows.some(progress)?'start only':'missing outcome'
+    gaps.push('Supervisor '+slot+' · '+label)
+   }
   }
   if(receipts)for(const h of [7,12,17,22]){
    const t=start+(h*60+15)*minute
    if(now-t<45*minute||now-t>=86400000)continue
    const rows=receipts.filter(e=>stamp(e.date)>=t-10*minute&&stamp(e.date)<=t+45*minute)
-   if(!rows.length||rows.every(e=>pending(e)||!e.finish))gaps.push('Gmail '+new Date(t+offset).toISOString().slice(0,16).replace('T',' ')+(rows.length?' · finish unconfirmed':' · missing receipt'))
+   if(!rows.length||!rows.some(e=>validReceipt(e,now)))gaps.push('Gmail '+new Date(t+offset).toISOString().slice(0,16).replace('T',' ')+(rows.length?' · incomplete or invalid receipt':' · missing receipt'))
   }
  }
  return gaps

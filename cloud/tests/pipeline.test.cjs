@@ -49,3 +49,21 @@ test('IST receipt gaps respect grace, pause, rollover and completed retries',()=
  assert.ok(!next.some(s=>s.includes('2026-12-31 17:')))
  assert.ok(next.some(s=>s.includes('2026-12-31 22:15')))
 })
+
+test('interrupted work and shifted receipt columns cannot count as completion',()=>{
+ const {coverageGaps,runStatus}=global.NorthstarPipeline
+ const now=Date.parse('2027-01-02T10:30:00+05:30')
+ const job={agent:'00',module:'Supervisor',runId:'NS-20270102-09-IST',date:'2027-01-02 09:01',status:'Partial',detail:'Progress | 2 checked'}
+ const bad={date:'2027-01-02 07:15',finish:'Partial',status:'656'}
+ assert.match(runStatus(bad,10,now),/Invalid receipt/)
+ assert.match(runStatus(job,4,now),/Progress saved/)
+ const gaps=coverageGaps([job],[bad],now)
+ assert.ok(gaps.includes('Supervisor 2027-01-02 09:00 · progress saved, final result missing'))
+ assert.ok(gaps.includes('Gmail 2027-01-02 07:15 · incomplete or invalid receipt'))
+ for(const finish of ['2027-01-02 07:14','2027-01-03 07:22','']){
+  assert.match(runStatus({...bad,status:'Completed',finish},10,now),/Invalid receipt/)
+ }
+ const done={...job,detail:'Final | 2 checked, verification pending'}
+ assert.equal(runStatus(done,4,now),'Partial')
+ assert.ok(!coverageGaps([job,done],[bad,{...bad,status:'Partial',finish:'2027-01-02 07:23'}],now).some(g=>/2027-01-02 (07:15|09:00)/.test(g)))
+})
