@@ -1,7 +1,7 @@
 let studioId='',studioGroup='All roles',studioTab='Resume'
 const docTypes=['Job description','Resume','Cover letter','Outreach']
-function launchStudio(job){
- studioId=job.id;studioGroup='All roles';studioTab='Resume'
+function launchStudio(job,initialTab='Resume'){
+ studioId=job.id;studioGroup='All roles';studioTab=initialTab
  if(location.hash==='#docs')go('docs');else location.hash='docs'
 }
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}})
@@ -10,7 +10,7 @@ function applicationStudio(d){
  el('summary').textContent='Choose a role, check the evidence and prepare your application. You control what gets sent.'
  const root=put(list,'div');root.className='kit'
  const picker=put(root,'article')
- const groups={'All roles':[...d.saved,...d.jobs,...d.applications,...d.archive],'Shortlisted':d.saved,'Job feed':d.jobs,'Applications':d.applications,'Archived':d.archive,'With drafts':d.docs}
+ const groups={'All roles':[...d.saved,...d.jobs,...d.applications,...d.archive],'Shortlisted':d.saved,'Job feed':d.verifiedFeed||[],'Applications':d.applications,'Archived':d.archive,'With drafts':d.docs}
  const all=[...new Map(groups['All roles'].map(r=>[r.id,r])).values()]
  button(picker,'Add job or post',()=>{if(!dirty)manualLead();else el('flash').textContent='Save your edits before adding another role.'})
  const menu=put(picker,'div');menu.className='kitrow'
@@ -45,7 +45,7 @@ function applicationStudio(d){
  const title=put(picker,'h2',prior.role||job.title)
  put(picker,'p',[job.company,job.place,job.status].filter(Boolean).join(' · '))
  if(job.url)link(picker,'Original listing ↗',job.url)
- const closed=d.archive.some(r=>r.id===job.id),tracked=d.applications.some(r=>r.id===job.id),applied=tracked&&!['Interested','To Apply','Recruiter Contacted'].includes(job.status)
+ const closed=d.archive.some(r=>r.id===job.id),tracked=d.applications.some(r=>r.id===job.id),applied=tracked&&!['Interested','To Apply','Recruiter Contacted','On Hold'].includes(job.status)
  const info=put(picker,'details');put(info,'summary','Role, stage, contact and follow-up')
  const meta=put(info,'div');meta.className='fields'
  function field(label,key,initial,type='text',opts){
@@ -64,12 +64,14 @@ function applicationStudio(d){
  stage.value=originalStage
  const date=field('Applied on','applied',applied?job.date?.slice(0,10)||'':'','date')
  const follow=field('Follow up on','follow','','date')
+ if(job.status==='Withdrawn')follow.value=''
  const notes=field('Notes','notes','')
  const contact=field('Recruiter name','contact','')
  const email=field('Recruiter email','email','','email')
  const people=link(info,'Find hiring team on LinkedIn ↗','https://www.linkedin.com/search/results/people/?keywords='+encodeURIComponent((org.value||role.value)+' recruiter'))
  org.addEventListener('input',()=>people.href='https://www.linkedin.com/search/results/people/?keywords='+encodeURIComponent((org.value||role.value)+' recruiter'))
  if(!closed&&!applied&&job.url)link(picker,'Open application ↗',job.apply||job.url)
+ if(job.status==='On Hold')put(picker,'p','Pending application. Check that the vacancy is still open. Prepare your documents and outreach here, then mark applied only after submitting. Nothing is sent automatically.')
  if(closed||applied)put(picker,'p',closed?'Archived role · Use outreach to ask about other openings.':'Already tracked in Applications. Check the status before contacting anyone.')
  const status=put(root,'div');status.setAttribute('role','status');status.className='notice'
  const notice=t=>{status.textContent=t}
@@ -180,7 +182,7 @@ function applicationStudio(d){
  const send=button(footer,'Save package',savePack,true)
  if(!closed&&!applied){
   button(footer,'Mark applied',()=>{if(confirm('Save your edits and record an application you submitted yourself?')){stage.value='Applied';if(!date.value)date.value=new Date(Date.now()+19800000).toISOString().slice(0,10);savePack()}})
-  button(footer,'Closed · outreach',()=>{stage.value='Expired';info.open=true;tab('Outreach');dirty=true;notice('Refresh outreach for alternative openings, then save the package.')})
+  if(!tracked)button(footer,'Closed · outreach',()=>{stage.value='Expired';info.open=true;tab('Outreach');dirty=true;notice('Refresh outreach for alternative openings, then save the package.')})
  }
  const filename=()=>[org.value,role.value].filter(Boolean).join(' - ').slice(0,100).replace(/[^a-z0-9_ -]/gi,'_')||'Application'
  async function exportDoc(all){
@@ -225,7 +227,7 @@ function applicationStudio(d){
 
 const filters=new Map()
 function sourceFilters(rows){
- const state=filters.get(page)||{focus:page==='jobs'?'Profile focus':''}
+ const state=filters.get(page)||{focus:''}
  filters.set(page,state)
  const group=put(list,'article');group.className='kitrow'
  function select(key,title,options){
@@ -238,7 +240,7 @@ function sourceFilters(rows){
  }
  const unique=k=>[...new Set(rows.map(x=>x[k]).filter(Boolean))].sort()
  if(page==='jobs'){
-  select('focus','All leads',['Profile focus'])
+  select('focus','All verified leads',['Profile focus'])
   if(state.focus)rows=NorthstarKit.prioritize(rows,data.settings.Profile).filter(x=>x.priority>0)
  }
  select('source','All sources',unique('source'))

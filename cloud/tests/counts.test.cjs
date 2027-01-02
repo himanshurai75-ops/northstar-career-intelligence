@@ -22,3 +22,18 @@ test('audit keeps missing agents visible and does not pass an incomplete run',()
  assert.match(rows[1].status,/unconfirmed/)
  assert.equal(rows.filter(r=>!r.date).length,15)
 })
+
+test('verified feed uses the same evidence as Ready with a lower fit floor',()=>{
+ const gate=require('../lib/ready.cjs')
+ const job={...row,id:'example'}
+ const d={settings:{Board:{hours:72,threshold:85}},jobs:[job],applications:[],archive:[],saved:[]}
+ const evidence=[row.checked,'Verified open',row.company,row.title,row.place,'80','Open checked | Employer form present',row.url,row.published,row.source,job.id,row.apply,'High']
+ assert.equal(gate.verifiedFeed(d,[evidence],now).length,1)
+ assert.equal(gate(d,[evidence],now).length,0)
+ assert.equal(gate.verifiedFeed(d,[evidence],now+12*3600000).length,0)
+ for(const [i,v] of [[1,'Review'],[5,'79'],[6,''],[11,''],[12,'Low']]){
+  const bad=[...evidence];bad[i]=v
+  assert.equal(gate.verifiedFeed(d,[bad],now).length,0)
+ }
+ assert.equal(gate.verifiedFeed({...d,applications:[{...job,status:'On Hold'}]},[evidence],now).length,0)
+})

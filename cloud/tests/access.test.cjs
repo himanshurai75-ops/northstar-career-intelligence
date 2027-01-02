@@ -42,7 +42,10 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal(initial.jobs[0].score,'')
  assert.deepEqual(initial.ready,[])
  verifiedRows.push([new Date(Date.now()-30000).toISOString(),'Verified open','TestCo','CX Head','Mumbai','92','Open checked | Employer form matches the role','https://example.org/jobs/543',new Date(Date.now()-3600000).toISOString(),'Employer','testco:543','https://example.org/jobs/543/apply','High'])
- const live=(await call('',auth)).body.ready
+ const loaded=(await call('',auth)).body
+ assert.equal(loaded.verifiedFeed.length,1)
+ assert.equal(loaded.verifiedFeed[0].title,'CX Head')
+ const live=loaded.ready
  assert.equal(live.length,1)
  assert.equal(live[0].apply,'https://example.org/jobs/543/apply')
  const outcome=['2026-12-30 19:00','Rejected','TestCo','CX Head','Mumbai','','Gmail rejection yesterday','https://example.org/jobs/543','','Gmail','testco:543']
@@ -100,6 +103,15 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  assert.equal((await post(manual)).statusCode,200)
  assert.equal((await call('',session)).body.jobs.find(x=>x.url===manual.url).jd,manual.note)
  assert.equal((await post({...manual,event:fresh()})).statusCode,409)
+ const existing=initial.applications[0],hold=fresh()
+ assert.equal((await post({id:existing.id,event:hold,version:initial.versions[existing.id]||'',action:'On Hold'})).statusCode,200)
+ const pending=(await call('',session)).body
+ assert.equal(pending.applications.find(r=>r.id===existing.id).status,'On Hold')
+ assert.equal((await post({id:existing.id,event:fresh(),version:hold,action:'Withdrawn',note:'Dismissed from pending applications'})).statusCode,200)
+ const withdrawn=(await call('',session)).body
+ assert.equal(withdrawn.applications.find(r=>r.id===existing.id).status,'Withdrawn')
+ assert.equal(withdrawn.applications.length,pending.applications.length)
+ assert.equal(withdrawn.applications.find(r=>r.id===existing.id).follow,undefined)
  for(const [action,prefs] of Object.entries(initial.settings)){
   const id='settings-'+action
   const fields=action==='Profile'?{...prefs,name:'Test',roles:'Director'}:prefs

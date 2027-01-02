@@ -102,7 +102,7 @@ function journal(data,rows){
   const s=states.get(job.id),action=s?.action
   if(original.has(job.id)){
    if(stages.includes(action))job.status=action
-   if(job.applied)job.date=job.applied
+   if(job.applied||s?.applied)job.date=job.applied||s.applied
    continue
   }
   else if(stages.includes(action))data.applications.unshift({...job,status:action,cloud:true,date:job.applied||s.applied||(['Interested','To Apply','Recruiter Contacted'].includes(action)?'':s.date),detail:'Updated '+s.date+' IST'})
@@ -111,6 +111,7 @@ function journal(data,rows){
   else data.jobs.push(job)
  }
  data.captures=data.jobs.filter(x=>x.status==='Apify')
+ for(const r of data.applications)if(r.status==='Withdrawn')delete r.follow
  if(!data.settings.Apify.show)data.jobs=data.jobs.filter(x=>x.status!=='Apify')
  data.docs=[...docs.values()].sort((a,b)=>b.date.localeCompare(a.date))
  data.agents=agents.map((name,i)=>{
@@ -410,7 +411,12 @@ module.exports=async(req,res)=>{
   try{result=await read(full)}catch(e){if(e.status!==400)throw e;result=await read(params)}
   rows=result.valueRanges[sections.length].values
   ctx=journal(board(result.valueRanges,rows),rows)
-  if(!write&&!q.has('description'))ctx.data.ready=readyToApply(ctx.data,result.valueRanges[0].values.slice(1))
+  if(!write&&!q.has('description')){
+   const reviews=result.valueRanges[0].values.slice(1)
+   ctx.data.ready=readyToApply(ctx.data,reviews)
+   ctx.data.verifiedFeed=readyToApply.verifiedFeed(ctx.data,reviews)
+   ctx.data.leadsSheet='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheet)+'/edit#gid=26122602'
+  }
   appendUrl=sheets+sheet+'/values/'+encodeURIComponent("'Northstar Actions'!A:K")
   }
   if(!write&&q.has('description')){

@@ -20,13 +20,13 @@ function destination(s){
   return u.href
  }catch{return ''}
 }
-function ready(data,review,now=Date.now()){
- const opts=data.settings.Board,cutoff=Math.max(85,opts.threshold),hours=Math.min(72,opts.hours)
+function ready(data,review,now=Date.now(),feed=false){
+ const opts=data.settings.Board,cutoff=feed?80:Math.max(85,opts.threshold),hours=Math.min(72,opts.hours)
  if(!Number.isFinite(cutoff)||!Number.isFinite(hours))return []
  const denied=new Set(),seen=new Set(),candidates=[]
  const keys=(id,url,apply,company,title)=>[id&&'id:'+clean(id),destination(url),destination(apply),company&&title&&pair(company,title)].filter(Boolean)
  for(const r of [...data.applications,...data.archive])for(const key of keys('',r.url,r.apply,r.company,r.title))denied.add(key)
- const available=new Map([...data.jobs,...data.saved].map(r=>[r.url,r]))
+ const available=new Map((feed?data.jobs:[...data.jobs,...data.saved]).map(r=>[r.url,r]))
  for(const r of review){
   const [checked,stage,company,title,place,fit,proof,url,published,source,id,apply,confidence]=r
   const ids=keys(id,url,apply,company,title)
@@ -58,3 +58,4 @@ function ready(data,review,now=Date.now()){
  return out
 }
 module.exports=ready
+module.exports.verifiedFeed=(data,review,now)=>ready(data,review,now,true)

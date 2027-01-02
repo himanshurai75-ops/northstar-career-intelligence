@@ -60,6 +60,13 @@ window.northstarBoard = (() => {
       if(key!==profile_key || original!==version || root.hidden)return
       if(!appReady)throw Error('Application history unavailable. Refresh before editing.')
       const existing=records.find(r=>r.id===x.identity)||knownApp(x)
+      if(kind==='finishHold'||kind==='outreachHold'||kind==='dismissHold'){
+        if(!existing||!['On Hold',closedStage].includes(existing.stage))throw Error('This application has changed. Refresh the board.')
+        if(kind==='dismissHold')return await dismissHold(existing,key)
+        openApp(existing)
+        if(kind==='outreachHold')showOutreach()
+        return
+      }
       if(kind==='close'){
         btn.disabled=false
         await moveToOutreach(btn,existing||x)
@@ -142,6 +149,22 @@ window.northstarBoard = (() => {
     output.append(make('p','','Preparing...'))
     await update()
   }
+  async function dismissHold(existing,key){
+    if(!confirm('Dismiss '+existing.title+'? It will remain in Applications as Withdrawn. Follow-up reminders will stop.'))return
+    const {id,changed,folder,files,folder_error,...body}=existing
+    await request('applications','POST',{...body,profile_key:key,stage:'Withdrawn',followup:''})
+    if(key===profile_key)await load()
+  }
+  function holdCard(x){
+    const box=make('div','jb-card')
+    box.append(make('h3','',[x.title,x.company].filter(Boolean).join(' · ')),
+      make('p','jb-meta',x.lane==='outreach'?'Window closed. Use outreach for alternatives. Only apply if it reopens.':'On Hold · Check the listing before submitting.'))
+    const actions=make('div','jb-actions')
+    for(const [label,kind] of [['Complete application','finishHold'],['Outreach','outreachHold'],['Dismiss','dismissHold']])
+      actions.append(button(label,b=>act(b,x,kind),kind==='finishHold'?'jb-primary':''))
+    box.append(actions)
+    return box
+  }
   function entry(x){
     const box=make('div','jb-card')
     const top=make('div','jb-flex')
@@ -166,7 +189,7 @@ window.northstarBoard = (() => {
     const actions=make('div','jb-actions')
     if(/^https:\/\/[^/\s]+/i.test(x.url)){
       const link=make('a','',x.lane==='feed'?'Apply on employer site':x.lane==='signals'?'View source':'View listing')
-      if(tab==='ready'||tab==='home'&&x.apply)link.onclick=e=>{if(Date.now()>=Math.min(x.expires,Date.parse(x.checked)+43200000,Date.parse(x.published)+259200000)){e.preventDefault();render()}}
+      if(x.lane==='feed')link.onclick=e=>{if(Date.now()>=(typeof x.expires==='number'?Math.min(x.expires,Date.parse(x.checked)+43200000,Date.parse(x.published)+259200000):Date.parse(x.expires))){e.preventDefault();render()}}
       link.href=x.url; link.target='_blank'; link.rel='noopener noreferrer'
       actions.append(link)
       if(preview){
@@ -209,7 +232,9 @@ window.northstarBoard = (() => {
     })
     const ready=!preview&&data.history_checked&&data.quality?NorthstarCounts.ready(rows.filter(x=>x.lane==='feed').map(x=>({...x,
       place:x.location,score:x.fit?.score,apply:x.url,expires:Date.parse(x.expires)})),Date.now(),85,data.filters?.max_hours):[]
-    const list=k=>k==='ready'?ready:rows.filter(x=>x.lane===k)
+    const held=x=>['On Hold','Window closed','Window closed · Outreach'].includes(x.stage)
+    const holds=rows.filter(held)
+    const list=k=>k==='ready'?ready:rows.filter(x=>x.lane===k||k==='applications'&&held(x))
     const side=make('div','jb-side')
     side.append(make('div','jb-brand','\u2726  Northstar'),make('div','jb-kicker','Career intelligence   /   v1.0'))
     for(const [id,label] of Object.entries(names)){
@@ -238,6 +263,22 @@ window.northstarBoard = (() => {
       window.nsMenu.report?.(data)
       window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['ready','feed','signals','saved','applications','outreach','review','activity'].map(k=>[k,k==='activity'?window.nsMenu.eventCount?.(data)??0:list(k).length])))
     }else root.replaceChildren(side,main)
+    if(!preview&&['home','feed','review'].includes(tab)){
+      const area=make('div','jb-actions')
+      main.append(area)
+      const owner=data.profile_key
+      request('cloud/inbox').then(inbox=>{
+        if(!area.isConnected||inbox.profile_key!==owner||owner!==profile_key||!inbox.book||!/^[-\w]+$/.test(inbox.book))return
+        const link=make('a','','All leads in Google Sheets ↗')
+        link.href='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(inbox.book)+'/edit#gid=26122602'
+        link.target='_blank';link.rel='noopener noreferrer';area.append(link)
+      }).catch(()=>{})
+    }
+    if(!preview&&tab==='home'){
+      main.append(make('h2','','Pending applications · '+holds.length))
+      if(holds.length)main.append(make('p','jb-meta','On Hold · Included in Applications. Opening a draft does not submit or send anything.'))
+      for(const x of holds)main.append(holdCard(x))
+    }
     const c=data.counts
     if(!preview && data.as_of && !data.quality)main.append(make('p','jb-note','Quality check pending. Feed on hold.'))
     if(data.quality && tab==='activity'){
@@ -263,11 +304,11 @@ window.northstarBoard = (() => {
       }
       main.append(metrics)
       if(data.local)main.append(make('p','jb-meta',data.listed+' listed on employer feeds checked within 12 hours. '+data.recent+' also published within 72 hours.'))
-      const priority=list('ready').length?'ready':'review'
+      const priority=list('ready').length?'ready':'feed'
       const line=make('div','jb-flex')
-      line.append(make('h2','',priority==='ready'?'Ready to apply':'Next to verify'),button('View all \u2192',()=>go(priority)))
+      line.append(make('h2','',priority==='ready'?'Ready to apply':'Verified openings'),button('View all \u2192',()=>go(priority)))
       main.append(line)
-      if(priority==='review')main.append(make('p','jb-meta','No openings meet all Ready to apply checks. Fit alone does not confirm an active vacancy.'))
+      if(priority==='feed')main.append(make('p','jb-meta','No openings meet all Ready to apply checks. Fit alone does not confirm an active vacancy.'))
       for(const x of list(priority).slice(0,2))main.append(entry(x))
       if(!data.local)facts(main,'Run health',[['Application history',preview?'Sheet snapshot \u00b7 28 Dec':data.status],
         ['Awaiting verification in backlog',c.backlog],['Outside posting window',c.older],
@@ -311,7 +352,7 @@ window.northstarBoard = (() => {
         const visible=all.filter(x=>[x.company,x.title,x.location,x.source,x.stage].join(' ').toLowerCase().includes(query.toLowerCase().trim())
           && Object.entries(filters).every(([k,v])=>!v.length||v.includes(x[k])))
         results.replaceChildren(make('p','jb-meta',visible.length+' of '+all.length+' records'))
-        for(const x of visible)results.append(entry(x))
+        for(const x of visible)results.append(tab==='applications'&&held(x)?holdCard(x):entry(x))
         if(!visible.length)results.append(make('p','jb-note',all.length?'No records match these filters.':'No records in this section.'))
       }
       input.oninput=()=>{query=input.value;draw()}
