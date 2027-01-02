@@ -1989,6 +1989,8 @@ if(sharedTarget){
  const group=document.querySelector('#tabs .ns-group')
  if(group){
   group.textContent='Device only'
+  // Device history has different semantics. Only the shared board shows totals.
+  document.querySelectorAll('#tabs button em').forEach(n=>{n.hidden=true})
   const board=document.createElement('button')
   board.type='button'
   board.textContent='Open shared board ↗'

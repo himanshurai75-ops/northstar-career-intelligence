@@ -45,6 +45,10 @@ test('hiring signals require recent evidence, a unique post and a relevant invit
  const r={title:'Head of Operations',date:'2027-01-02 09:00 IST',detail:'LI feed | 3h | Example | India | We are hiring a Head of Operations',url:'https://www.linkedin.com/feed/update/urn:li:activity:123456789012345/'}
  const matches=(rows,tracked=[])=>kit.hiringSignals(rows,p,tracked,now)
  assert.deepEqual(matches([r,r]),[r])
+ const copy={...r,title:'We are hiring | Head of Operations at Example Healthcare Mumbai, India, full time'}
+ assert.deepEqual(matches([copy,{...copy,url:'https://www.linkedin.com/feed/update/urn:li:activity:123456789012346/'}]),[copy])
+ assert.deepEqual(matches([{...r,title:'#OpenToWork Operations Leader'}]),[])
+ assert.deepEqual(matches([{...r,title:'#hiring Nurse Practitioner\n\nWe support operations managers'}]),[])
  assert.deepEqual(matches([r],[{company:'Example',title:r.title}]),[])
  assert.deepEqual(matches([r],[{url:'https://www.linkedin.com/posts/example_activity-123456789012345-foo'}]),[])
  for(const patch of [{detail:'We are hiring'}, {date:'2026-12-10 08:00'}, {title:'Engineering roles'}, {detail:'LI feed | 3h | open to work, who is hiring?'},{needsReview:true},{published:'2027-01-03T10:00:00Z'}]){
