@@ -137,7 +137,7 @@ window.nsMenu=(()=>{
   function clear(){
     document.getElementById('agentActivity')?.remove?.()
     tools.length=0
-    window.nsMenu.filter=''
+    window.nsMenu.filter='';window.nsMenu.showImports=false
     for(const n of nav.querySelectorAll('em'))n.textContent=''
     get('navTitle').textContent='Workspace'
     reset()
@@ -180,7 +180,7 @@ window.nsMenu=(()=>{
     const summary=make('div','ns-live')
     summary.setAttribute('role','status')
     summary.append(make('strong','',data.preview?'Saved activity':live.length?live.length+' working now':'No active worker reported'),
-      make('span','',data.preview?'Snapshot of recorded events': (data.cloud?'Timeline includes imported events. Sidebar shows desktop only':data.cloudUrl?'Cloud discovery synced '+data.cloudAsOf:'Local records only')+' / refreshes every 30 seconds'))
+      make('span','',data.preview?'Snapshot of recorded events': (data.cloud?'Imported events optional. Sidebar shows desktop only':data.cloudUrl?'Cloud discovery synced '+data.cloudAsOf:'Local records only')+' / refreshes every 30 seconds'))
     main.append(summary)
     if(data.logAsOf)main.append(make('p','jb-meta','Cloud agent log imported '+data.logAsOf+'. Restart the Northstar service for automatic agent log refresh.'))
     if(data.cloudError)main.append(make('p','jb-warning',data.cloudError))
@@ -194,13 +194,15 @@ window.nsMenu=(()=>{
     function draw(){
       window.nsMenu.filter=select.value
       rows.replaceChildren()
-      const list=events.filter(e=>!select.value||e.agent===select.value)
+      const timeline=events.filter(e=>!e.imported||imports.checked)
+      const list=timeline.filter(e=>!select.value||e.agent===select.value)
+      if(data.workerEvents)rows.append(make('p','jb-meta',list.length+' of '+timeline.length+' recorded events'))
       if(!list.length)rows.append(make('p','jb-note','No recorded events for this selection.'))
       for(const e of list){
         const label=state(e)
         const line=make('div','ns-event')
         const detail=make('div')
-        const agent=e.module||names[Number(e.agent)]||'Agent'
+        const agent=(e.imported?'Imported · ':'')+(e.module||names[Number(e.agent)]||'Agent')
         detail.append(make('strong','',agent),make('p','',e.result||
           (label==='Working'?tasks[Number(e.agent)]:label==='Completed'?'Stage output recorded':label==='Earlier claim'?'Work started. See later events for the outcome.':'Check the run details.')))
         detail.append(make('span','jb-meta',when(e.at)+(e.slot?'  /  Slot '+when(e.slot):'')+(e.attempt?'  /  Attempt '+e.attempt:'')))
@@ -214,7 +216,15 @@ window.nsMenu=(()=>{
     const cloud=make('a','','Open workbook '+String.fromCharCode(8599))
     cloud.href=data.cloudUrl||''
     cloud.target='_blank';cloud.rel='noopener noreferrer'
+    const imports=make('input')
+    imports.type='checkbox'
+    imports.checked=!!window.nsMenu.showImports
+    imports.onchange=()=>{window.nsMenu.showImports=imports.checked;draw()}
     controls.append(select)
+    if(events.some(e=>e.imported)){
+      const label=make('label','','Include imported events ')
+      label.append(imports);controls.append(label)
+    }
     if(data.cloudUrl)controls.append(cloud)
     if(window.NorthstarPipeline){
       const audit=make('details','ns-audit')
@@ -226,5 +236,5 @@ window.nsMenu=(()=>{
     main.append(controls,rows)
     draw()
   }
-  return {mark,moved,clear,activity,report,record,filter:''}
+  return {eventCount:data=>tools.length+(data.events||[]).filter(e=>!e.imported).length,mark,moved,clear,activity,report,record,filter:''}
 })()

@@ -235,8 +235,8 @@ window.northstarBoard = (() => {
     else if(!data.as_of || !data.history_checked)main.append(make('p','jb-note',data.status+' \u00b7 Verified feed unavailable.'))
     if(window.nsMenu){
       root.replaceChildren(main)
-      window.nsMenu.report(data)
-      window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['ready','feed','signals','saved','applications','outreach','review'].map(k=>[k,list(k).length])))
+      window.nsMenu.report?.(data)
+      window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['ready','feed','signals','saved','applications','outreach','review','activity'].map(k=>[k,k==='activity'?window.nsMenu.eventCount?.(data)??0:list(k).length])))
     }else root.replaceChildren(side,main)
     const c=data.counts
     if(!preview && data.as_of && !data.quality)main.append(make('p','jb-note','Quality check pending. Feed on hold.'))
@@ -429,7 +429,7 @@ window.northstarBoard = (() => {
       try{
         const cloud=await request('sheets/activity')
         if(cloud.profile_key===snapshot.profile_key&&cloud.connected){
-          snapshot.events.push(...cloud.events)
+          snapshot.events.push(...cloud.events.map(e=>({...e,imported:true})))
           snapshot.cloud=true
         }
       }catch{snapshot.cloud=false}
@@ -443,11 +443,11 @@ window.northstarBoard = (() => {
             snapshot.cloudError=inbox.error||''
             if(inbox.agentLog)cachedLog={owner:profile_key,book:inbox.book,...inbox.agentLog}
             if(cachedLog?.owner===profile_key&&cachedLog.book===inbox.book){
-              snapshot.events.push(...cachedLog.events)
+              snapshot.events.push(...cachedLog.events.map(e=>({...e,imported:true})))
               snapshot.logAsOf=when(cachedLog.at)
             }
             for(const r of (inbox.runs||[]).slice(0,12)){
-              snapshot.events.push({agent:'--',module:'Cloud discovery',at:r.at,outcome:r.issue?'Partial':'Reported',
+              snapshot.events.push({agent:'--',imported:true,module:'Cloud discovery',at:r.at,outcome:r.issue?'Partial':'Reported',
                 result:r.feeds+' feeds, '+r.emails+' emails checked, '+r.leads+' new leads.'+(r.issue?' '+r.issue:'')})
             }
           }
