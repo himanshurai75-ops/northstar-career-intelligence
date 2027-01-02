@@ -435,7 +435,7 @@ function render(){
   el('count').hidden=el('search').hidden=true
   el('summary').textContent='Find hiring teams, prepare a personal note and track follow-ups.'
   const jobs=[...new Map([...d.saved,...d.applications,...sources.signals,...d.jobs,...d.archive].map(x=>[x.id||x.url||x.title,x])).values()]
-  NorthstarNetwork.mount(list,{jobs,job:networkJob,edit:d.edit,key:d.workspace,dirty:v=>dirty=v,agent:r=>request('09',r)})
+  NorthstarNetwork.mount(list,{jobs,person:d.settings.Profile,job:networkJob,edit:d.edit,key:d.workspace,dirty:v=>dirty=v,agent:r=>request('09',r)})
   networkJob=null
   return
  }

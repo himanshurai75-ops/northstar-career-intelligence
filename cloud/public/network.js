@@ -18,14 +18,18 @@
   const past=new Set(rows.map(r=>r[17]).filter(Boolean))
   return rows.filter(r=>!past.has(r[16])).sort((a,b)=>(a[5]||'9999').localeCompare(b[5]||'9999')||String(b[14]).localeCompare(String(a[14])))
  }
- function draft(v){
+ function draft(v,person={}){
+  const sender=String(person.name||'').trim()
+  const sign=sender?'\n\n'+sender:''
+  const skills=String(person.skills||'').split(/[,|;\n]/).map(s=>s.trim()).filter(s=>s&&s.length<=55).slice(0,2)
+  const focus=skills.length?'My background includes '+skills.join(' and ')+'. ':''
   const hi='Hi '+(v[1]||'').trim().split(/\s+/)[0]+', '
   const topic=v[3]?'the '+v[3]+' role at '+v[0]:'operations leadership opportunities at '+v[0]
-  if(v[6]==='Connection note')return (hi+'I’m interested in '+topic+'. I’ve led multi-site and telehealth operations. I’d welcome the chance to connect.').slice(0,200)
-  if(v[6]==='WhatsApp')return hi+'I’m Himanshu Rai. I’m reaching out about '+topic+'. May I share my profile here?'
+  if(v[6]==='Connection note')return (hi+'I’m interested in '+topic+'. I’d welcome the chance to connect and learn about your team.').slice(0,200)
+  if(v[6]==='WhatsApp')return hi+(sender?'I’m '+sender+'. ':'')+'I’m reaching out about '+topic+'. May I share my profile here?'
   if(v[4]==='Message sent')return hi+'I wanted to follow up on '+topic+'. Would a short note on how I would approach the first 90 days be useful?'
   const question=v[6]==='WIN proposal'?'May I share a one-page proposal on scaling service delivery while protecting customer experience?':'Are you the right person to speak with about the team’s priorities?'
-  return hi+'I’m interested in '+topic+'. At Mosaic Wellness, I led a coaching team supporting over 600 consultations a day. '+question+'\n\nHimanshu Rai'
+  return hi+'I’m interested in '+topic+'. '+focus+question+sign
  }
  async function mount(parent,opt){
   const el=(p,tag,t='',cls='')=>{const n=document.createElement(tag);n.textContent=t;n.className=cls;p.append(n);return n}
@@ -116,7 +120,7 @@
     if(!name||!company)return
     btn(actions,'Draft message',()=>{
      if(v[12]&&!confirm('Replace the current draft?'))return
-     fields[12].value=draft(v);mark(true);update()
+     fields[12].value=draft(v,opt.person);mark(true);update()
     })
     if(v[12]){
      btn(actions,'Copy draft',async()=>{try{await navigator.clipboard.writeText(v[12]);note.textContent='Copied. Paste the draft in your chat.'}catch{fields[12].select();note.textContent='Copy the selected text.'}})

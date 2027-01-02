@@ -274,7 +274,7 @@ window.northstarBoard = (() => {
       clearTimeout(timer)
       head.lastElementChild.onclick=()=>{if(!window.nsNetworkDirty||confirm('Discard contact changes?')){window.nsNetworkDirty=false;load()}}
       const book=data.cloudUrl?.split('/d/')[1]?.split('/')[0]
-      NorthstarNetwork.mount(main,{local:true,book,jobs:rows,job:networkJob,key:data.profile_key,edit:true,dirty:v=>window.nsNetworkDirty=v})
+      NorthstarNetwork.mount(main,{local:true,person:window.nsContactProfile,book,jobs:rows,job:networkJob,key:data.profile_key,edit:true,dirty:v=>window.nsNetworkDirty=v})
       networkJob=null
       return
     }

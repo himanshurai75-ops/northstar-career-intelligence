@@ -6,6 +6,8 @@ const input={contact:crypto.randomUUID(),event:crypto.randomUUID(),previous:'',v
 test('contact identity, channel permissions and drafts',()=>{
  const v=input.values.slice()
  assert.ok(same(v,[' clinic ','TEST']))
+ assert.match(draft(v,{name:'Sample Owner',skills:'Team leadership'}),/Team leadership.*\n\nSample Owner$/)
+ assert.doesNotMatch(draft(v),/Sample Owner/)
  assert.equal(profile('https://linkedin.com.example.org/in/test'),'')
  assert.equal(profile('https://in.linkedin.com/in/test/?x=1'),'https://www.linkedin.com/in/test')
  v[6]='WhatsApp';v[8]='+919999999999'
