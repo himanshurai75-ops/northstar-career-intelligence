@@ -178,6 +178,8 @@ def install(app):
     from backend.northstar import analytics
     from backend.northstar import sheets
     sheets.register(api,private)
+    from backend.northstar import networking
+    networking.register(api,private)
     analytics.register(api,private)
     feedback.register(api,private,audit)
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost','testserver'])

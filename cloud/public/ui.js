@@ -1,6 +1,6 @@
 const el=id=>document.getElementById(id)
 const groups={
- Workspace:{overview:'Overview',ready:'Ready to apply',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',pipeline:'Application pipeline',applications:'Applications',outreach:'Outreach',signals:'Hiring signals',activity:'Activity'},
+ Workspace:{overview:'Overview',ready:'Ready to apply',jobs:'Job feed',review:'Review queue',saved:'Shortlisted',pipeline:'Application pipeline',applications:'Applications',outreach:'Outreach',networking:'Networking Hub',signals:'Hiring signals',activity:'Activity'},
  Discovery:{connections:'Discovery sources',metrics:'Discovery dashboard',company:'Company jobs',posts:'LinkedIn posts',mail:'Job alerts',research:'Signal research',searches:'Build a search',apify:'Apify'},
  Management:{docs:'Application studio',archive:'Dismissed',analytics:'Analytics',agents:'Agents',requests:'Requests',schedule:'Scan schedule',desktop:'Desktop activity',revisions:'Application history'},
  Account:{profile:'Career profile',preferences:'Edit profile',settings:'Board settings'}
@@ -398,6 +398,8 @@ function startBoard(){
  lock('You are invited to a separate Northstar workspace. Use the invited Google address. During testing, the owner must also register you with Google as a test user. This will switch the signed-in account in this browser. Keep this link for future sign-ins.',false)
  put(el('setup'),'a','Continue with Google').href='/api/board?login&invite='+invite[1]
 }
+let networkJob=null
+function networkFor(r){networkJob=r;location.hash='networking'}
 function render(){
  if(!data)return
  el('setup').replaceChildren()
@@ -429,6 +431,14 @@ function render(){
  const verified=(d.verifiedFeed||[]).filter(r=>r.expires>Date.now())
  const sources={...d,jobs:verified,ready,agents:audit,overview:d.activity.slice(0,6),review:j.filter(x=>/review|verify/i.test(x.status)),posts,signals:NorthstarKit.hiringSignals(posts,d.settings.Profile,[...d.applications,...d.saved,...d.archive]),mail:j.filter(x=>x.status==='Email lead'),apify:d.captures,company:j.filter(x=>x.channel==='Employer'||/greenhouse|lever\.co|workday|ashbyhq|careers\.|jobs\.|smartrecruiters|successfactors|jobvite/i.test(x.url)&&!x.url.includes('linkedin.com')),research:posts,outreach:[...d.docs.filter(x=>x.status==='Outreach'),...d.pipeline],docs:d.docs.filter(x=>x.status!=='Outreach'),searches:j,profile:d.requests.filter(x=>x.title.startsWith('01')),preferences:d.requests.filter(x=>x.title.startsWith('01')),settings:[],connections:[],analytics:Object.entries(d.applications.reduce((o,x)=>{const key=x.status||'Unknown';o[key]=(o[key]||0)+1;return o},Object.create(null))).map(([title,v])=>({title,detail:v+' applications'}))}
  const counts=navCounts(d,sources)
+ if(page==='networking'&&!d.member){
+  el('count').hidden=el('search').hidden=true
+  el('summary').textContent='Find hiring teams, prepare a personal note and track follow-ups.'
+  const jobs=[...new Map([...d.saved,...d.applications,...sources.signals,...d.jobs,...d.archive].map(x=>[x.id||x.url||x.title,x])).values()]
+  NorthstarNetwork.mount(list,{jobs,job:networkJob,edit:d.edit,key:d.workspace,dirty:v=>dirty=v,agent:r=>request('09',r)})
+  networkJob=null
+  return
+ }
  const summary={signals:'Recent hiring posts matching your profile within 72 hours. Check LinkedIn posts for all captures. Verify the application route before acting.',posts:'All captured LinkedIn posts, including older or unverified leads. Hiring signals shows recent matches.',ready:'Verified openings only · '+Math.max(85,d.settings.Board.threshold)+'/100 or higher · Posted within '+Math.min(72,d.settings.Board.hours)+' hours · Application route checked within 12 hours.',connections:'Select the sources Northstar checks. The Apify connector has separate controls.',overview:'Latest supervisor update · '+(d.last||'No run recorded'),jobs:'Verified openings only · Fit 80+ · Checked within 12 hours. All captured leads remain in the workbook.',agents:'Latest matching role and ID. Dates show the last recorded evidence. Queue requests for the next available run.',requests:'Scheduled processing · One pending request per supervisor run.',archive:'Cloud dismissals and expired listings. Restore returns a lead to the feed.',docs:'Resume Studio · Select a job below or open a saved draft.',outreach:'Drafts and existing contact records. Sending is manual.',settings:'Supervisor every two hours from 07:00 to 21:00 IST. Gmail intake at 07:15, 12:15, 17:15 and 22:15.',pipeline:'Track roles from shortlist to offer. Open the studio for documents, contacts, notes and follow-ups.',profile:'Your saved profile and search preferences.',preferences:'Update your profile and job search preferences.',apify:'Manage sources and review imported listings.',searches:'Search the board below or request a new search from Job Hunter.',activity:'Recorded events · A working status means the run started. Completion is reported separately.'}
  el('summary').textContent=summary[page]||'Northstar · Career workbook'
  if(['overview','jobs'].includes(page)&&d.leadsSheet&&!d.member)link(list,'All leads in Google Sheets ↗',d.leadsSheet)
@@ -582,6 +592,7 @@ function render(){
   if(r.jd){const details=put(box,'details');put(details,'summary','Job description');put(details,'p',r.jd)}
   if(r.url&&(page!=='ready'||r.url!==r.apply))link(box,'View listing ↗',r.url)
   if(r.agent&&!d.member)button(box,r.pending?'View queued requests':'Request agent',()=>r.pending?location.hash='requests':request(r.agent))
+  if(!d.member&&r.id&&page!=='docs')button(box,'Network',()=>networkFor(r))
   if(!r.id)continue
   if(['docs','outreach'].includes(page)){button(box,'Edit draft',()=>studio(r,r.status));continue}
   if(page==='applications'){
@@ -617,6 +628,7 @@ function render(){
  if(rows.length>limit)button(list,'Show more',()=>{limit+=data.settings.Board.rows;render()})
 }
 function lock(msg,login){
+ networkJob=null
  el('setup').replaceChildren();el('alternatives').hidden=!login;el('identity').textContent=''
  dirty=false;dialog.close();editor.replaceChildren();el('menu').hidden=true;el('flash').textContent='';drawer(false);document.getElementById('agentActivity')?.remove();data=null;el('home').hidden=el('out').hidden=true;el('gate').hidden=false
  el('list').replaceChildren();el('summary').textContent=el('search').value=el('count').textContent=''

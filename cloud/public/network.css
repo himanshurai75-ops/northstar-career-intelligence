@@ -1,0 +1,23 @@
+.nsnet{width:100%;min-width:0;grid-column:1/-1;color:#123849;font:14px/1.45 system-ui}
+.nsnet .ntop,.nsnet .ntools,.nsnet .ncontact{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.nsnet .ntop,.nsnet .ncontact{justify-content:space-between}
+.nsnet .ntop strong{font-size:11px;letter-spacing:.12em;color:#116761}
+.nsnet .nmetrics,.nsnet .nform{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
+.nsnet .nmetrics div,.nsnet .nform,.nsnet .ncontact{background:white;border:1px solid #d0e1e4;border-radius:14px;padding:16px}
+.nsnet .nmetrics div{background:#0d3346;color:#ecfffd}
+.nsnet .nmetrics strong{display:block;color:#83e3ce;font-size:26px}
+.nsnet .nform{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));background:#f6fafb}
+.nsnet .nform h2,.nsnet .nwide{grid-column:1/-1;margin:0}
+.nsnet label{display:grid;gap:5px;font-weight:600;font-size:13px;color:#26475a}
+.nsnet input,.nsnet select,.nsnet textarea,.nsnet button,.nsnet a{box-sizing:border-box;border-radius:8px;border:1px solid #b9d2d6;min-width:0;max-width:100%;padding:10px;background:white;color:#173e4a;font:14px/1.4 system-ui;text-decoration:none}
+.nsnet label>*{width:100%}
+.nsnet .ntools>*{width:auto}
+.nsnet button,.nsnet a{cursor:pointer;color:#075d5b;font-weight:600}
+.nsnet button:hover,.nsnet a:hover{background:#dbf3ed}
+.nsnet .nprimary{background:#096862;color:white}
+.nsnet .nprimary:hover{background:#084f50}
+.nsnet button:disabled{opacity:.55;cursor:default}
+.nsnet p{margin:4px 0;overflow-wrap:anywhere}
+.nsnet .ndue,.nsnet [role=status]{color:#894206}
+.nsnet .ncontact div{flex:1 1 200px;overflow-wrap:anywhere}
+.nsnet details p{padding:10px;border-top:1px solid #cddde0;white-space:pre-wrap}

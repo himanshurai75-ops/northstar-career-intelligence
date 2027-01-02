@@ -76,6 +76,26 @@ test('owner gate, wrong user, callback state, session, workbook read and logout'
  const edit=await call('?login&edit'),edcb=await call('?code=x&state='+new URL(edit.Location).searchParams.get('state'),edit['Set-Cookie'].split(';')[0]),session=edcb['Set-Cookie'].split(';')[0]
  assert.match(edcb['Set-Cookie'],/Max-Age=604800/)
  assert.equal(new URL(edit.Location).searchParams.get('access_type'),'offline')
+ const network=require('../lib/network.cjs')
+ const history=[network.header]
+ const networkBody={contact:crypto.randomUUID(),event:crypto.randomUUID(),previous:'',values:['Company','Test','','Lead','Research','','LinkedIn DM','','','No','','','=literal','']}
+ const saveNetwork=(b,c=session)=>call('?action&networking',c,'POST','https://example.org','example.org',b)
+ global.fetch=async (url,opt)=>{
+  assert.match(decodeURIComponent(url),/\/values\/'Networking'!A:R/)
+  if(opt.method==='POST'){
+   assert.match(url,/valueInputOption=RAW/)
+   const values=JSON.parse(opt.body).values
+   history.push(...values)
+   return {ok:true,json:async()=>({updates:{updatedData:{values}}})}
+  }
+  return {ok:true,json:async()=>({values:history})}
+ }
+ assert.equal((await saveNetwork(networkBody,auth)).statusCode,403)
+ assert.equal((await saveNetwork(networkBody)).statusCode,200)
+ assert.equal((await saveNetwork(networkBody)).statusCode,200)
+ assert.equal((await call('?networking',session)).body.rows.length,1)
+ assert.equal((await saveNetwork({...networkBody,event:crypto.randomUUID()})).statusCode,409)
+ global.fetch=normal
  const clock=Date.now
  try{Date.now=()=>clock()+3600000;assert.equal((await call('',session)).body.edit,true)}finally{Date.now=clock}
  const post=(body,c=session,origin='https://example.org')=>call('?action',c,'POST',origin,'example.org',body)

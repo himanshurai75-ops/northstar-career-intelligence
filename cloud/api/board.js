@@ -385,6 +385,21 @@ module.exports=async(req,res)=>{
    const invitation=seal({kind:'invite',origin,admin:owner,email,exp,epoch:process.env.NS_INVITE_EPOCH||'1'},key)
    return json(200,{url:origin+'/#invite='+invitation,exp})
   }
+  if(q.has('networking')){
+   if(member||write&&!state.edit)return json(403,{error:'restricted'})
+   if(req.headers['x-ns-workspace']!==workspace)return json(409,{error:'workspace_changed'})
+   const url=sheets+sheet+'/values/'+encodeURIComponent("'Networking'!A:R")
+   const headers={Authorization:'Bearer '+state.token,'Content-Type':'application/json'}
+   const source=await get(url,{headers})
+   const result=require('../lib/network.cjs').plan(source.values,write?req.body||{}:null)
+   if(result.error)return json(result.code,{error:result.error})
+   if(!write)return json(200,{rows:result.rows,book:sheet})
+   if(result.saved)return json(200,result)
+   const receipt=await get(url+':append?valueInputOption=RAW&includeValuesInResponse=true',{method:'POST',headers,body:JSON.stringify({values:[result.row]})})
+   const saved=receipt.updates?.updatedData?.values?.[0]
+   if(!saved||!result.row.slice(0,17).every((v,i)=>v===saved[i]))throw Error('Unconfirmed save')
+   return json(200,{saved:true})
+  }
   let ctx,rows,appendUrl,personal
   if(member){
    if(write&&[req.body,...(Array.isArray(req.body?.items)?req.body.items:[])].some(x=>['Request','Sources','Apify','Board'].includes(x?.action)))return json(403,{error:'restricted'})

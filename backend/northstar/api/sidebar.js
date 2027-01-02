@@ -135,6 +135,14 @@ window.nsMenu=(()=>{
     ready.onclick=()=>visit('jobBoard','ready')
     feed.before(ready)
   }
+  const outreach=nav.querySelector?.('[data-page="outreach"]')
+  if(outreach&&!nav.querySelector('[data-page="networking"]')){
+    const hub=outreach.cloneNode(true)
+    hub.dataset.page='networking'
+    hub.querySelector('span').textContent='Networking Hub'
+    hub.onclick=()=>visit('jobBoard','networking')
+    outreach.after(hub)
+  }
   const buttons=()=>Array.from(nav.querySelectorAll('button'))
   function layout(open){
     document.body.classList.toggle('nav-open',open)

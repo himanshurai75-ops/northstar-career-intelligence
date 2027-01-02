@@ -4,6 +4,8 @@ window.northstarBoard = (() => {
   const preview = window.northstarSnapshot
   const names = {home:'Overview', ready:'Ready to apply', feed:'Job feed', signals:'Hiring signals', saved:'Shortlisted',
     applications:'Applications', outreach:'Outreach', review:'Review queue', activity:'Activity', settings:'Settings'}
+  if(!preview)names.networking='Networking Hub'
+  let networkJob=null
   let tab='home', data, version=0, timer, query='', filters={}, demo={}, warning=''
   const key='northstar.preview.13.'+preview?.as_of
   if(preview){
@@ -213,6 +215,7 @@ window.northstarBoard = (() => {
       }
     }
     if(!preview&&!data.local)actions.append(button('Career tools',b=>career(b,x)))
+    if(!preview)actions.append(button('Network',()=>{networkJob=x;go('networking')}))
     box.append(actions)
     return box
   }
@@ -267,6 +270,14 @@ window.northstarBoard = (() => {
       window.nsMenu.report?.(data)
       window.nsMenu.mark('jobBoard',tab,Object.fromEntries(['ready','feed','signals','saved','applications','outreach','review','activity'].map(k=>[k,k==='activity'?window.nsMenu.eventCount?.(data)??0:list(k).length])))
     }else root.replaceChildren(side,main)
+    if(!preview&&tab==='networking'){
+      clearTimeout(timer)
+      head.lastElementChild.onclick=()=>{if(!window.nsNetworkDirty||confirm('Discard contact changes?')){window.nsNetworkDirty=false;load()}}
+      const book=data.cloudUrl?.split('/d/')[1]?.split('/')[0]
+      NorthstarNetwork.mount(main,{local:true,book,jobs:rows,job:networkJob,key:data.profile_key,edit:true,dirty:v=>window.nsNetworkDirty=v})
+      networkJob=null
+      return
+    }
     if(!preview&&['home','feed','review'].includes(tab)){
       const area=make('div','jb-actions')
       main.append(area)
@@ -393,6 +404,7 @@ window.northstarBoard = (() => {
   }
   let cachedLog=null
   function clear(){
+    window.nsNetworkDirty=false;networkJob=null
     cachedLog=null
     ++version
     clearTimeout(timer)
@@ -512,7 +524,7 @@ window.northstarBoard = (() => {
       data=result
       render()
       const next=Math.min(...data.rows.filter(x=>x.lane==='feed').flatMap(x=>[Date.parse(x.expires),Date.parse(x.checked)+43200000,Date.parse(x.published)+259200000]).filter(t=>t>Date.now()))
-      if(Number.isFinite(next)&&next>Date.now())timer=setTimeout(()=>{if(ticket===version)render()},next-Date.now()+50)
+      if(tab!=='networking'&&Number.isFinite(next)&&next>Date.now())timer=setTimeout(()=>{if(ticket===version)render()},next-Date.now()+50)
     }catch(e){
       if(ticket===version)root.replaceChildren(make('p','jb-warning','Board unavailable. '+e.message),button('Retry',load),button('Open discovery dashboard',()=>visit('desk')))
     }
